@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-// @ts-expect-error
+// @ts-expect-error - midtrans-client lacks typescript definitions
 import Midtrans from "midtrans-client";
 
 // Initialize Snap API client

@@ -128,7 +128,7 @@ export default function Cart() {
       const data = await response.json();
 
       if (data.token) {
-        // @ts-expect-error
+        // @ts-expect-error - window.snap is injected dynamically by Midtrans
         window.snap.pay(data.token, {
           onSuccess: function (result: any) {
             console.log("Success:", result);
