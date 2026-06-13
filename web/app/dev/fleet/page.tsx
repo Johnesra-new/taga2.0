@@ -75,7 +75,7 @@ export default function DevFleet() {
 
   const handleDeleteDevice = async (deviceDocId: string) => {
     if (!confirm("Hapus perangkat ini?")) return;
-    try { await deleteDoc(doc(db, "esp_devices", deviceDocId)); } catch (e) { alert("Gagal menghapus."); }
+    try { await deleteDoc(doc(db, "esp_devices", deviceDocId)); } catch { alert("Gagal menghapus."); }
   };
 
   const onlineCount = espDevices.filter(d => d.status === "online").length;

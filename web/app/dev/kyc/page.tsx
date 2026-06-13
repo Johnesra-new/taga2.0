@@ -1,10 +1,9 @@
 "use client";
 
-import { Check, X, FileText, Search, Eye, Loader2 } from "lucide-react";
+import { Check, X, Search, Eye, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import Image from "next/image";
 
 type KycStatus = "PENDING" | "APPROVED" | "REJECTED";
 type FilterMode = "PENDING" | "ALL";

@@ -66,7 +66,7 @@ export default function SupplierProducts() {
 
   const handleDelete = async (id: string) => {
     if (!confirm("Hapus produk ini?")) return;
-    try { await deleteDoc(doc(db, "products", id)); } catch (e) { alert("Gagal menghapus."); }
+    try { await deleteDoc(doc(db, "products", id)); } catch { alert("Gagal menghapus."); }
   };
 
   return (

@@ -229,7 +229,7 @@ export default function Home() {
                   } else if (promo.image.asset) {
                     try {
                       imgUrl = urlFor(promo.image).url();
-                    } catch (e) {
+                    } catch {
                       imgUrl = "https://images.unsplash.com/photo-1559103524-814cb2091bf2?auto=format&fit=crop&w=400&q=80"; // fallback
                     }
                   }

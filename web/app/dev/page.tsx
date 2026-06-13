@@ -1,6 +1,6 @@
 "use client";
 
-import { Users, Truck, Database, Activity, ArrowRight, MapPin } from "lucide-react";
+import { Users, Truck, Activity, ArrowRight, MapPin } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { collection, getDocs, onSnapshot } from "firebase/firestore";

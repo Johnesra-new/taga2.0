@@ -1,6 +1,6 @@
 "use client";
 
-import { X, Star, MapPin, ShoppingCart, Plus, Minus, Info, Heart, Truck, ShieldCheck, ChevronRight } from "lucide-react";
+import { X, Star, ShoppingCart, Plus, Minus, Info, Heart, Truck, ShieldCheck, ChevronRight } from "lucide-react";
 import Image from "next/image";
 import { useAuthStore } from "@/store/authStore";
 import { useRouter } from "next/navigation";

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-// @ts-ignore
+// @ts-expect-error
 import Midtrans from "midtrans-client";
 
 // Initialize Snap API client

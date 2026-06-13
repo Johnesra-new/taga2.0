@@ -30,7 +30,7 @@ export default function Auth() {
         if (usersSnap.empty) {
           assignedRole = "developer"; // Akun pertama otomatis developer
         }
-      } catch (error) {
+      } catch {
         console.log("Tidak dapat mengecek jumlah user (mungkin rule terbatas). Default ke buyer.");
       }
 
