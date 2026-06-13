@@ -4,13 +4,31 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Search, ShoppingCart, Bell, MessageCircle, Leaf, Star } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { collection, onSnapshot } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 
 export default function TopNavbar() {
   const router = useRouter();
   const { user } = useAuthStore();
   const [searchQuery, setSearchQuery] = useState("");
   const [showNotifications, setShowNotifications] = useState(false);
+  const [cartCount, setCartCount] = useState(0);
+
+  useEffect(() => {
+    if (user) {
+      const unsubscribe = onSnapshot(collection(db, `users/${user.uid}/cart`), (snapshot) => {
+        let count = 0;
+        snapshot.forEach((doc) => {
+          count += doc.data().qty || 1;
+        });
+        setCartCount(count);
+      });
+      return () => unsubscribe();
+    } else {
+      setCartCount(0);
+    }
+  }, [user]);
 
   const handleSearch = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && searchQuery.trim()) {
@@ -117,9 +135,11 @@ export default function TopNavbar() {
           
           <Link href="/cart" className="w-10 h-10 flex items-center justify-center text-gray-500 hover:text-taniga-emerald hover:bg-taniga-mint rounded-full transition-colors relative">
             <ShoppingCart className="w-5 h-5" />
-            <span className="absolute -top-1 -right-1 w-5 h-5 bg-taniga-emerald text-white text-[10px] font-bold rounded-full flex items-center justify-center border-2 border-white shadow-sm">
-              3
-            </span>
+            {cartCount > 0 && (
+              <span className="absolute -top-1 -right-1 w-5 h-5 bg-taniga-emerald text-white text-[10px] font-bold rounded-full flex items-center justify-center border-2 border-white shadow-sm">
+                {cartCount}
+              </span>
+            )}
           </Link>
           <div className="w-px h-6 bg-gray-200 mx-2"></div>
           {user ? (

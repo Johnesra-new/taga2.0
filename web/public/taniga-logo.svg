@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 60" fill="none">
+  <!-- Leaf/Sprout Icon -->
+  <path d="M20 40C20 40 10 25 25 15C40 5 45 20 45 20C45 20 55 5 70 15C85 25 75 40 75 40L47 40V50C47 52 45 54 43 54H37C35 54 33 52 33 50V40L20 40Z" fill="#10B981"/>
+  <path d="M47 40C47 40 40 25 30 20" stroke="#047857" stroke-width="3" stroke-linecap="round"/>
+  
+  <!-- Text -->
+  <text x="85" y="42" font-family="Arial, sans-serif" font-weight="900" font-size="32" fill="#064E3B" letter-spacing="1">TANIGA</text>
+</svg>

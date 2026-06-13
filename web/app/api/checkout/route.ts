@@ -1,0 +1,37 @@
+import { NextResponse } from "next/server";
+// @ts-ignore
+import Midtrans from "midtrans-client";
+
+// Initialize Snap API client
+const snap = new Midtrans.Snap({
+  isProduction: process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY?.startsWith("SB-") ? false : true,
+  serverKey: process.env.MIDTRANS_SERVER_KEY || "",
+  clientKey: process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY || "",
+});
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    
+    // Create transaction details
+    const parameters = {
+      transaction_details: {
+        order_id: `TANIGA-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        gross_amount: body.totalAmount, // Total price from frontend
+      },
+      customer_details: {
+        first_name: body.customerName,
+        phone: body.customerPhone,
+      },
+      item_details: body.items,
+    };
+
+    // Request transaction token from Midtrans
+    const transaction = await snap.createTransaction(parameters);
+    
+    return NextResponse.json({ token: transaction.token });
+  } catch (error: any) {
+    console.error("Midtrans Checkout Error:", error);
+    return NextResponse.json({ error: "Gagal membuat transaksi" }, { status: 500 });
+  }
+}

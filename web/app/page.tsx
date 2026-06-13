@@ -7,37 +7,121 @@ import { useRouter } from "next/navigation";
 import { sanityClient, urlFor } from "@/lib/sanity";
 import Image from "next/image";
 import Link from "next/link";
-import { DUMMY_PRODUCTS as products } from "@/lib/dummyData";
+import OnboardingTutorial from "@/components/OnboardingTutorial";
+import ProductDetailModal from "@/components/ProductDetailModal";
+import { collection, getDocs, setDoc, doc, onSnapshot, deleteDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { useAuthStore } from "@/store/authStore";
 
 export default function Home() {
+  const { user } = useAuthStore();
   const router = useRouter();
   const [heroData, setHeroData] = useState<any>(null);
   const [promoData, setPromoData] = useState<any[]>([]);
-  const [displayProducts, setDisplayProducts] = useState(products);
+  const [displayProducts, setDisplayProducts] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [selectedProduct, setSelectedProduct] = useState<any>(null);
+  const [cartItems, setCartItems] = useState<{ [key: string]: number }>({});
 
   useEffect(() => {
-    // Fetch Hero Banner
-    sanityClient.fetch(`*[_type == "heroBanner"][0]`).then((data) => {
-      if (data) setHeroData(data);
-    }).catch(console.error);
+    // Fetch cart data real-time
+    if (user) {
+      const unsubscribe = onSnapshot(collection(db, `users/${user.uid}/cart`), (snapshot) => {
+        const itemsMap: { [key: string]: number } = {};
+        snapshot.forEach((doc) => {
+          itemsMap[doc.id] = doc.data().qty || 1;
+        });
+        setCartItems(itemsMap);
+      });
+      return () => unsubscribe();
+    } else {
+      setCartItems({});
+    }
+  }, [user]);
 
-    // Fetch Promos (Contoh jika ada CMS Sanity type promo, atau array kosong)
-    sanityClient.fetch(`*[_type == "promoBanner"][0...3]`).then((data) => {
-      if (data && data.length > 0) {
-        setPromoData(data);
-      } else {
-        // Fallback Promo Dummy jika CMS belum siap
+  useEffect(() => {
+    const fetchSanityData = async () => {
+      try {
+        const hero = await sanityClient.fetch('*[_type == "heroBanner"][0]');
+        if (hero) {
+          setHeroData(hero);
+        } else {
+          setHeroData({
+            title: "Sayuran Segar Langsung dari Petani Lokal",
+            subtitle: "Bebas Residu Pestisida • Panen Setiap Hari • Dukung Koperasi Desa",
+            image: "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=1200&q=80"
+          });
+        }
+
+        const promos = await sanityClient.fetch('*[_type == "promo"]');
+        if (promos && promos.length > 0) {
+          setPromoData(promos);
+        } else {
+          setPromoData([
+            { id: 1, title: "Diskon 50% Bawang Merah", image: "https://images.unsplash.com/photo-1559103524-814cb2091bf2?auto=format&fit=crop&w=400&q=80" },
+            { id: 2, title: "Gratis Ongkir Pulau Jawa", image: "https://images.unsplash.com/photo-1598170845058-32b9d6a5da37?auto=format&fit=crop&w=400&q=80" }
+          ]);
+        }
+      } catch (error) {
+        console.error("Gagal mengambil data Sanity:", error);
+        setHeroData({
+          title: "Sayuran Segar Langsung dari Petani Lokal",
+          subtitle: "Bebas Residu Pestisida • Panen Setiap Hari • Dukung Koperasi Desa",
+          image: "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=1200&q=80"
+        });
         setPromoData([
           { id: 1, title: "Diskon 50% Bawang Merah", image: "https://images.unsplash.com/photo-1559103524-814cb2091bf2?auto=format&fit=crop&w=400&q=80" },
           { id: 2, title: "Gratis Ongkir Pulau Jawa", image: "https://images.unsplash.com/photo-1598170845058-32b9d6a5da37?auto=format&fit=crop&w=400&q=80" }
         ]);
       }
-    }).catch(console.error);
+    };
+    fetchSanityData();
 
-    // Acak urutan produk saat komponen dimuat (refresh)
-    setDisplayProducts([...products].sort(() => 0.5 - Math.random()));
+    // Fetch Products dari Firestore
+    const fetchProducts = async () => {
+      try {
+        const querySnapshot = await getDocs(collection(db, "products"));
+        
+        if (!querySnapshot.empty) {
+          // Ambil data dari Firestore
+          const fetchedProducts = querySnapshot.docs.map(doc => ({
+            id: doc.id,
+            ...doc.data()
+          }));
+          setDisplayProducts(fetchedProducts.sort(() => 0.5 - Math.random()) as any);
+        }
+      } catch (error) {
+        console.error("Gagal mengambil produk dari database:", error);
+      }
+    };
+
+    fetchProducts();
   }, []);
+
+  const handleUpdateCart = async (e: React.MouseEvent, product: any, delta: number) => {
+    e.stopPropagation(); // Mencegah klik masuk ke modal detail
+    if (!user) {
+      router.push("/account");
+      return;
+    }
+
+    const currentQty = cartItems[product.id.toString()] || 0;
+    const newQty = currentQty + delta;
+
+    try {
+      if (newQty <= 0) {
+        await deleteDoc(doc(db, `users/${user.uid}/cart`, product.id.toString()));
+      } else {
+        await setDoc(doc(db, `users/${user.uid}/cart`, product.id.toString()), {
+          ...product,
+          qty: newQty,
+          addedAt: new Date().toISOString()
+        }, { merge: true });
+      }
+    } catch (error) {
+      console.error("Gagal update keranjang:", error);
+    }
+  };
 
   const handleSearch = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && searchQuery.trim()) {
@@ -45,7 +129,19 @@ export default function Home() {
     }
   };
 
-  const bannerImg = heroData?.image ? urlFor(heroData.image).url() : "https://images.unsplash.com/photo-1595858117765-5c1fa186064c?auto=format&fit=crop&w=1200&q=80";
+  let bannerImg = "https://images.unsplash.com/photo-1595858117765-5c1fa186064c?auto=format&fit=crop&w=1200&q=80";
+  if (heroData?.image) {
+    if (typeof heroData.image === "string") {
+      bannerImg = heroData.image;
+    } else {
+      try {
+        bannerImg = urlFor(heroData.image).url();
+      } catch (error) {
+        console.error("Invalid Sanity Image Ref", error);
+      }
+    }
+  }
+  
   const badgeText = heroData?.badge || "Panen Raya 2026";
   const titleText = heroData?.title || "Pasokan Langsung dari <span class='text-taniga-mint'>Petani Lokal</span>";
   const subtitleText = heroData?.subtitle || "Dapatkan komoditas sayur dan buah organik segar dengan harga grosir terbaik. Terintegrasi dengan sistem IoT Taniga.";
@@ -53,6 +149,7 @@ export default function Home() {
 
   return (
     <ResponsiveLayout>
+      <OnboardingTutorial />
       {/* Mobile Header & Search (Hidden on MD) */}
       <div className="md:hidden sticky top-0 z-40 bg-white/90 backdrop-blur-md px-4 pt-4 pb-3 shadow-[0_2px_10px_-3px_rgba(6,81,237,0.1)]">
         <div className="flex items-center justify-between mb-3">
@@ -78,7 +175,7 @@ export default function Home() {
         <div className="relative group">
           <input 
             type="text" 
-            placeholder="Cari komoditas (tekan Enter)" 
+            placeholder="Cari komoditas atau toko (tekan Enter)" 
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={handleSearch}
@@ -124,23 +221,37 @@ export default function Home() {
               <h3 className="text-lg md:text-xl font-bold font-poppins text-gray-800">Promo Menarik</h3>
             </div>
             <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x">
-              {promoData.map((promo, i) => (
-                <div key={i} className="snap-start min-w-[280px] md:min-w-[320px] h-32 md:h-40 rounded-3xl overflow-hidden relative group cursor-pointer shadow-sm">
-                  <Image 
-                    src={promo.image ? (promo.image.asset ? urlFor(promo.image).url() : promo.image) : ""} 
-                    alt={promo.title || "Promo"} 
-                    fill
-                    sizes="(max-width: 768px) 80vw, 320px"
-                    className="absolute inset-0 object-cover group-hover:scale-105 transition-transform duration-700"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
-                  <div className="absolute inset-0 p-4 flex items-end">
-                    <h4 className="text-white font-bold font-poppins text-sm md:text-base leading-snug">
-                      {promo.title}
-                    </h4>
+              {promoData.map((promo, i) => {
+                let imgUrl = "";
+                if (promo.image) {
+                  if (typeof promo.image === "string") {
+                    imgUrl = promo.image;
+                  } else if (promo.image.asset) {
+                    try {
+                      imgUrl = urlFor(promo.image).url();
+                    } catch (e) {
+                      imgUrl = "https://images.unsplash.com/photo-1559103524-814cb2091bf2?auto=format&fit=crop&w=400&q=80"; // fallback
+                    }
+                  }
+                }
+                return (
+                  <div key={i} className="snap-start min-w-[280px] md:min-w-[320px] h-32 md:h-40 rounded-3xl overflow-hidden relative group cursor-pointer shadow-sm">
+                    <Image 
+                      src={imgUrl} 
+                      alt={promo.title || "Promo"} 
+                      fill
+                      sizes="(max-width: 768px) 80vw, 320px"
+                      className="absolute inset-0 object-cover group-hover:scale-105 transition-transform duration-700"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
+                    <div className="absolute inset-0 p-4 flex items-end">
+                      <h4 className="text-white font-bold font-poppins text-sm md:text-base leading-snug">
+                        {promo.title}
+                      </h4>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -161,7 +272,11 @@ export default function Home() {
           
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 md:gap-6">
             {displayProducts.map((product) => (
-              <div key={product.id} className="bg-white border border-gray-100 rounded-3xl p-3 md:p-4 shadow-sm hover:shadow-xl hover:shadow-taniga-emerald/5 hover:-translate-y-1 transition-all duration-300 relative group flex flex-col h-full">
+              <div 
+                key={product.id} 
+                onClick={() => setSelectedProduct(product)}
+                className="bg-white border border-gray-100 rounded-3xl p-3 md:p-4 shadow-sm hover:shadow-xl hover:shadow-taniga-emerald/5 hover:-translate-y-1 transition-all duration-300 relative group flex flex-col h-full cursor-pointer"
+              >
                 {product.discount && (
                   <div className="absolute top-4 left-4 bg-red-500 text-white text-[10px] font-bold px-2 py-1 rounded-full z-10 shadow-sm uppercase tracking-wide">
                     {product.discount}
@@ -189,19 +304,39 @@ export default function Home() {
                       <span className="text-[10px] text-gray-400">| Terjual {product.sold}</span>
                     </div>
                     <h4 className="font-semibold text-sm md:text-base text-gray-800 leading-snug mb-1 line-clamp-2">{product.name}</h4>
-                    <p className="text-[10px] md:text-xs text-gray-500 mb-3 flex items-center gap-1">
-                      <MapPin className="w-3 h-3" /> Kab. Brebes
+                    <p className="text-[10px] md:text-xs text-gray-500 mb-1 flex items-center gap-1">
+                      <MapPin className="w-3 h-3" /> Kab/Kota Malang
+                    </p>
+                    <p className="text-[10px] md:text-xs text-gray-500 mb-3 flex items-center gap-1 font-medium">
+                      {product.supplierName || "Koperasi Unit Desa Batu (KUD Batu)"}
                     </p>
                   </div>
                   
-                  <div className="flex items-end justify-between pt-3 border-t border-gray-100">
+                  <div className="flex items-end justify-between pt-3 border-t border-gray-100 h-14">
                     <div>
                       <span className="block font-bold font-poppins text-base md:text-lg text-taniga-pine">{product.price}</span>
                       <span className="block text-[10px] text-gray-400">{product.unit}</span>
                     </div>
-                    <button className="w-9 h-9 md:w-10 md:h-10 bg-taniga-mint text-taniga-pine rounded-full flex items-center justify-center hover:bg-taniga-emerald hover:text-white transition-colors shadow-sm active:scale-95">
-                      <Plus className="w-5 h-5 md:w-5 md:h-5" />
-                    </button>
+                    {cartItems[product.id.toString()] > 0 ? (
+                      <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-full p-1" onClick={(e) => e.stopPropagation()}>
+                        <button 
+                          onClick={(e) => handleUpdateCart(e, product, -1)}
+                          className="w-7 h-7 flex items-center justify-center text-gray-500 font-bold hover:bg-gray-200 rounded-full transition-colors"
+                        >-</button>
+                        <span className="text-xs font-semibold w-5 text-center">{cartItems[product.id.toString()]}</span>
+                        <button 
+                          onClick={(e) => handleUpdateCart(e, product, 1)}
+                          className="w-7 h-7 flex items-center justify-center bg-taniga-emerald text-white font-bold hover:bg-taniga-pine rounded-full transition-colors shadow-sm"
+                        >+</button>
+                      </div>
+                    ) : (
+                      <button 
+                        onClick={(e) => handleUpdateCart(e, product, 1)}
+                        className="w-9 h-9 md:w-10 md:h-10 bg-taniga-mint text-taniga-pine rounded-full flex items-center justify-center hover:bg-taniga-emerald hover:text-white transition-colors shadow-sm active:scale-95"
+                      >
+                        <Plus className="w-5 h-5 md:w-5 md:h-5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -219,6 +354,13 @@ export default function Home() {
           </div>
         </div>
       </div>
+
+      {/* Modal Detail Produk */}
+      <ProductDetailModal 
+        product={selectedProduct} 
+        isOpen={!!selectedProduct} 
+        onClose={() => setSelectedProduct(null)} 
+      />
     </ResponsiveLayout>
   );
 }

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { auth, googleProvider, db } from "@/lib/firebase";
 import { signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword } from "firebase/auth";
-import { doc, setDoc, getDoc } from "firebase/firestore";
+import { doc, setDoc, getDoc, collection, getDocs, query, limit } from "firebase/firestore";
 import { useAuthStore } from "@/store/authStore";
 import { useRouter } from "next/navigation";
 
@@ -12,6 +12,7 @@ export default function Auth() {
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [city, setCity] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -19,12 +20,25 @@ export default function Auth() {
     const userDocRef = doc(db, "users", uid);
     const userDocSnap = await getDoc(userDocRef);
     
-    // Jika belum ada di Firestore, buat profil baru (default role: buyer)
+    // Jika belum ada di Firestore, buat profil baru
     if (!userDocSnap.exists()) {
+      let assignedRole = "buyer";
+      
+      try {
+        const usersQuery = query(collection(db, "users"), limit(1));
+        const usersSnap = await getDocs(usersQuery);
+        if (usersSnap.empty) {
+          assignedRole = "developer"; // Akun pertama otomatis developer
+        }
+      } catch (error) {
+        console.log("Tidak dapat mengecek jumlah user (mungkin rule terbatas). Default ke buyer.");
+      }
+
       await setDoc(userDocRef, {
-        role: "buyer",
+        role: assignedRole,
         email: email,
         name: name || "Pengguna Taniga",
+        city: city || "",
         authProvider: "mixed"
       });
     }
@@ -96,6 +110,14 @@ export default function Auth() {
         </div>
       )}
 
+      {/* Pesan Area Terbatas saat Registrasi */}
+      {!isLogin && city === "Lainnya" && (
+        <div className="mb-4 p-4 bg-orange-50 border border-orange-200 text-orange-800 rounded-xl text-sm leading-relaxed shadow-sm">
+          <strong>Pemberitahuan:</strong><br />
+          Mohon maaf, saat ini layanan Taniga masih dalam tahap pengembangan dan difokuskan khusus untuk wilayah <strong>Malang dan Surabaya</strong>. Anda belum dapat mendaftar jika berada di luar wilayah tersebut.
+        </div>
+      )}
+
       <form onSubmit={handleEmailAuth} className="space-y-4">
         <div>
           <label className="block text-xs font-medium text-gray-600 mb-1">Email</label>
@@ -119,10 +141,27 @@ export default function Auth() {
             required
           />
         </div>
+        {!isLogin && (
+          <div>
+            <label className="block text-xs font-medium text-gray-600 mb-1">Wilayah Operasional</label>
+            <select
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              className="w-full px-4 py-2 border border-gray-300 rounded-xl outline-none focus:border-taniga-emerald text-sm bg-white"
+              required
+            >
+              <option value="" disabled>Pilih Kota/Kabupaten</option>
+              <option value="Kota Malang">Kota Malang</option>
+              <option value="Kabupaten Malang">Kabupaten Malang</option>
+              <option value="Kota Surabaya">Kota Surabaya</option>
+              <option value="Lainnya">Luar Malang & Surabaya</option>
+            </select>
+          </div>
+        )}
         <button 
           type="submit" 
-          disabled={loading}
-          className="w-full py-3 bg-taniga-emerald text-white rounded-xl font-bold hover:bg-taniga-pine transition-all disabled:opacity-50"
+          disabled={loading || (!isLogin && city === "Lainnya")}
+          className="w-full py-3 bg-taniga-emerald text-white rounded-xl font-bold hover:bg-taniga-pine transition-all disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {loading ? "Memproses..." : isLogin ? "Masuk ke Akun" : "Daftar Sekarang"}
         </button>

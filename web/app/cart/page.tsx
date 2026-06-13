@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import { useAuthStore } from "@/store/authStore";
 import dynamic from "next/dynamic";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { doc, getDoc, setDoc, collection, onSnapshot, deleteDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import Image from "next/image";
 
@@ -19,6 +19,9 @@ export default function Cart() {
   const [addressData, setAddressData] = useState({ name: "", phone: "", address: "", lat: -6.200000, lng: 106.816666 });
   const [isAddressSaved, setIsAddressSaved] = useState(false);
   const [isLoadingAddress, setIsLoadingAddress] = useState(true);
+  const [cartItems, setCartItems] = useState<any[]>([]);
+  const [cartTotal, setCartTotal] = useState(0);
+
 
   useEffect(() => {
     async function loadAddress() {
@@ -39,6 +42,23 @@ export default function Cart() {
       }
     }
     loadAddress();
+
+    if (user) {
+      const unsubscribe = onSnapshot(collection(db, `users/${user.uid}/cart`), (snapshot) => {
+        const items: any[] = [];
+        let total = 0;
+        snapshot.forEach((doc) => {
+          const data = doc.data();
+          items.push({ id: doc.id, ...data });
+          // Parse price: "Rp 15.000" -> 15000
+          const priceNum = parseInt(data.price.replace(/\D/g, ''), 10) || 0;
+          total += priceNum * (data.qty || 1);
+        });
+        setCartItems(items);
+        setCartTotal(total);
+      });
+      return () => unsubscribe();
+    }
   }, [user]);
 
   const handleSaveAddress = async () => {
@@ -57,16 +77,87 @@ export default function Cart() {
     }
   };
 
-  const cartItems = [
-    { id: 1, name: "Pakcoy Hidroponik Segar Premium", price: "Rp 15.000", qty: 50, unit: "kg", image: "https://images.unsplash.com/photo-1557844352-761f2565b576?auto=format&fit=crop&w=150&q=80", supplier: "Koperasi Tani Makmur" },
-    { id: 2, name: "Tomat Ceri Manis Premium", price: "Rp 25.000", qty: 20, unit: "kg", image: "https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&w=150&q=80", supplier: "Koperasi Tani Makmur" },
-  ];
+  const handleRemoveItem = async (itemId: string) => {
+    if (!user) return;
+    try {
+      await deleteDoc(doc(db, `users/${user.uid}/cart`, itemId));
+    } catch (error) {
+      console.error("Gagal menghapus item:", error);
+    }
+  };
 
-  const handleCheckout = () => {
+  const handleUpdateQty = async (itemId: string, currentQty: number, delta: number) => {
+    if (!user) return;
+    const newQty = currentQty + delta;
+    if (newQty <= 0) {
+      await handleRemoveItem(itemId);
+    } else {
+      try {
+        await setDoc(doc(db, `users/${user.uid}/cart`, itemId), { qty: newQty }, { merge: true });
+      } catch (error) {
+        console.error("Gagal update qty:", error);
+      }
+    }
+  };
+
+  const handleCheckout = async () => {
     setIsProcessing(true);
-    setTimeout(() => {
-      router.push('/supplier/orders');
-    }, 1500);
+    try {
+      const items = cartItems.map(item => ({
+        id: item.id.toString(),
+        price: parseInt(item.price.replace(/\\D/g, ''), 10) || 0,
+        quantity: item.qty || 1,
+        name: item.name.substring(0, 50),
+      }));
+      
+      // Add fees
+      items.push({ id: 'insurance', price: 15000, quantity: 1, name: 'Asuransi Kargo' });
+      items.push({ id: 'escrow', price: 5000, quantity: 1, name: 'Biaya Escrow' });
+
+      const response = await fetch("/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          totalAmount: cartTotal + 15000 + 5000,
+          customerName: addressData.name,
+          customerPhone: addressData.phone,
+          items: items,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (data.token) {
+        // @ts-ignore
+        window.snap.pay(data.token, {
+          onSuccess: function (result: any) {
+            console.log("Success:", result);
+            alert("Pembayaran berhasil!");
+            router.push('/supplier/orders');
+          },
+          onPending: function (result: any) {
+            console.log("Pending:", result);
+            alert("Menunggu pembayaran Anda...");
+            router.push('/supplier/orders');
+          },
+          onError: function (result: any) {
+            console.error("Error:", result);
+            alert("Pembayaran gagal!");
+            setIsProcessing(false);
+          },
+          onClose: function () {
+            setIsProcessing(false);
+          }
+        });
+      } else {
+        alert("Gagal mendapatkan token transaksi.");
+        setIsProcessing(false);
+      }
+    } catch (error) {
+      console.error("Checkout error:", error);
+      alert("Terjadi kesalahan saat memproses pembayaran.");
+      setIsProcessing(false);
+    }
   };
 
   return (
@@ -114,13 +205,22 @@ export default function Cart() {
                           <p className="text-xs text-taniga-emerald font-bold font-poppins mt-1">{item.price}</p>
                         </div>
                         <div className="flex items-center justify-between mt-3">
-                          <button className="text-gray-400 hover:text-taniga-danger transition-colors flex items-center gap-1 text-xs">
+                          <button 
+                            onClick={() => handleRemoveItem(item.id)}
+                            className="text-gray-400 hover:text-taniga-danger transition-colors flex items-center gap-1 text-xs"
+                          >
                             <Trash2 className="w-4 h-4" /> <span className="hidden md:inline">Hapus</span>
                           </button>
                           <div className="flex items-center gap-3 bg-white border border-gray-200 rounded-xl p-1 shadow-sm">
-                            <button className="w-7 h-7 flex items-center justify-center text-gray-500 font-bold hover:bg-gray-100 rounded-lg">-</button>
-                            <span className="text-sm font-semibold w-8 text-center">{item.qty} {item.unit}</span>
-                            <button className="w-7 h-7 flex items-center justify-center text-taniga-emerald font-bold hover:bg-taniga-mint rounded-lg">+</button>
+                            <button 
+                              onClick={() => handleUpdateQty(item.id, item.qty, -1)}
+                              className="w-7 h-7 flex items-center justify-center text-gray-500 font-bold hover:bg-gray-100 rounded-lg"
+                            >-</button>
+                            <span className="text-sm font-semibold w-8 text-center">{item.qty || 1} {item.unit || "kg"}</span>
+                            <button 
+                              onClick={() => handleUpdateQty(item.id, item.qty, 1)}
+                              className="w-7 h-7 flex items-center justify-center text-taniga-emerald font-bold hover:bg-taniga-mint rounded-lg"
+                            >+</button>
                           </div>
                         </div>
                       </div>
@@ -129,9 +229,16 @@ export default function Cart() {
                 </div>
               </div>
             ) : (
-              <div className="py-20 text-center text-gray-500 bg-white rounded-3xl border border-gray-100">
-                <ShoppingCart className="w-16 h-16 mx-auto mb-4 opacity-20" />
-                <p>Keranjang belanja kosong.</p>
+              <div className="py-20 text-center text-gray-500 bg-white rounded-3xl border border-gray-100 flex flex-col items-center justify-center">
+                <ShoppingCart className="w-16 h-16 mb-4 opacity-20" />
+                <p className="font-semibold text-gray-800 mb-1">Keranjang belanja kosong</p>
+                <p className="text-xs text-gray-500 mb-6 max-w-xs">Yuk, mulai belanja komoditas segar dari suplier terdekat di Malang dan Surabaya!</p>
+                <button 
+                  onClick={() => router.push("/categories")}
+                  className="bg-taniga-emerald text-white text-sm font-bold px-6 py-3 rounded-xl hover:bg-taniga-pine transition-colors shadow-md shadow-taniga-emerald/20"
+                >
+                  Belanja Sekarang
+                </button>
               </div>
             )}
           </div>
@@ -158,7 +265,7 @@ export default function Cart() {
                       <p className="text-xs text-gray-600 mt-1">{addressData.phone}</p>
                       <p className="text-xs text-gray-500 mt-2">{addressData.address}</p>
                       <div className="mt-3 flex items-center gap-1 text-[10px] text-blue-600 bg-blue-50 w-max px-2 py-1 rounded-md">
-                        <Navigation className="w-3 h-3" /> GPS Tersimpan: {addressData.lat.toFixed(4)}, {addressData.lng.toFixed(4)}
+                        <Navigation className="w-3 h-3" /> GPS Tersimpan: {addressData.lat?.toFixed(4) || "-"}, {addressData.lng?.toFixed(4) || "-"}
                       </div>
                     </div>
                   ) : (
@@ -219,8 +326,8 @@ export default function Cart() {
                 </div>
                 <div className="p-5 space-y-4">
                   <div className="flex justify-between text-sm text-gray-600">
-                    <span>Total Harga (70 kg)</span>
-                    <span className="font-medium">Rp 960.000</span>
+                    <span>Total Harga Barang</span>
+                    <span className="font-medium">Rp {cartTotal.toLocaleString("id-ID")}</span>
                   </div>
                   <div className="flex justify-between text-sm text-gray-600">
                     <span>Asuransi Kargo</span>
@@ -233,7 +340,7 @@ export default function Cart() {
                   <div className="pt-4 border-t border-dashed border-gray-200">
                     <div className="flex justify-between items-center mb-2">
                       <span className="font-bold text-gray-800">Total Pembayaran</span>
-                      <span className="text-xl font-bold font-poppins text-taniga-pine">Rp 980.000</span>
+                      <span className="text-xl font-bold font-poppins text-taniga-pine">Rp {(cartTotal + 15000 + 5000).toLocaleString("id-ID")}</span>
                     </div>
                     <div className="bg-blue-50 text-blue-700 text-[10px] px-3 py-2 rounded-lg flex items-start gap-2 mb-4">
                       <ShieldCheck className="w-4 h-4 shrink-0" />

@@ -13,12 +13,12 @@ export default function SupplierLayout({ children }: { children: React.ReactNode
   const router = useRouter();
 
   useEffect(() => {
-    if (!isLoading && role !== "supplier" && role !== "dev") {
+    if (!isLoading && role !== "supplier" && role !== "developer") {
       router.replace("/account");
     }
   }, [role, isLoading, router]);
 
-  if (isLoading || (role !== "supplier" && role !== "dev")) {
+  if (isLoading || (role !== "supplier" && role !== "developer")) {
     return <div className="min-h-screen bg-gray-50 flex items-center justify-center">Memuat Dasbor...</div>;
   }
 

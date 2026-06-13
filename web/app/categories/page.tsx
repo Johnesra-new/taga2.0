@@ -1,12 +1,22 @@
 "use client";
 
 import ResponsiveLayout from "@/components/ResponsiveLayout";
-import { DUMMY_CATEGORIES, DUMMY_PRODUCTS } from "@/lib/dummyData";
 import { Search, ShoppingCart, Star } from "lucide-react";
 import Image from "next/image";
 
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
+import { collection, getDocs } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+
+const DUMMY_CATEGORIES = [
+  { name: "Semua", icon: "📦" },
+  { name: "Sayuran", icon: "🥬" },
+  { name: "Buah", icon: "🍎" },
+  { name: "Beras", icon: "🍚" },
+  { name: "Bumbu", icon: "🧄" },
+  { name: "Daging", icon: "🥩" },
+];
 
 function CategoriesContent() {
   const searchParams = useSearchParams();
@@ -14,6 +24,7 @@ function CategoriesContent() {
   
   const [activeCategory, setActiveCategory] = useState("Semua");
   const [searchQuery, setSearchQuery] = useState(initialQuery);
+  const [products, setProducts] = useState<any[]>([]);
 
   useEffect(() => {
     if (initialQuery) {
@@ -21,9 +32,28 @@ function CategoriesContent() {
     }
   }, [initialQuery]);
 
-  const filteredProducts = DUMMY_PRODUCTS.filter((product) => {
+  useEffect(() => {
+    const fetchProducts = async () => {
+      try {
+        const querySnapshot = await getDocs(collection(db, "products"));
+        if (!querySnapshot.empty) {
+          const fetchedProducts = querySnapshot.docs.map(doc => ({
+            id: doc.id,
+            ...doc.data()
+          }));
+          setProducts(fetchedProducts);
+        }
+      } catch (error) {
+        console.error("Gagal mengambil produk dari database:", error);
+      }
+    };
+    fetchProducts();
+  }, []);
+
+  const filteredProducts = products.filter((product) => {
     const matchCategory = activeCategory === "Semua" || product.category === activeCategory;
-    const matchSearch = product.name.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchSearch = product.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                        product.supplierName?.toLowerCase().includes(searchQuery.toLowerCase());
     return matchCategory && matchSearch;
   });
 
@@ -34,7 +64,7 @@ function CategoriesContent() {
         <div className="relative group">
           <input 
             type="text" 
-            placeholder="Cari sayuran, buah, beras..." 
+            placeholder="Cari sayuran, buah, beras, atau nama toko..." 
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full bg-gray-100/80 text-sm py-3 pl-11 pr-4 rounded-xl outline-none focus:ring-2 focus:ring-taniga-emerald/50 focus:bg-white transition-all border border-transparent focus:border-taniga-emerald/20"
@@ -103,6 +133,11 @@ function CategoriesContent() {
                         <span className="text-[10px] text-gray-400">| Terjual {product.sold}</span>
                       </div>
                       <h4 className="font-semibold text-xs md:text-sm text-gray-800 leading-snug mb-1 line-clamp-2">{product.name}</h4>
+                      {product.supplierName && (
+                        <p className="text-[10px] text-gray-500 line-clamp-1 mt-1">
+                          🏪 {product.supplierName}
+                        </p>
+                      )}
                     </div>
                     
                     <div className="mt-3 flex items-center justify-between">

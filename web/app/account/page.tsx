@@ -3,19 +3,79 @@
 import ResponsiveLayout from "@/components/ResponsiveLayout";
 import Auth from "@/components/Auth";
 import { useAuthStore } from "@/store/authStore";
-import { UserCircle, Store, FileText, Settings, ChevronRight, CheckCircle2, ShieldCheck, ShoppingCart } from "lucide-react";
-import { useState } from "react";
+import { UserCircle, Store, FileText, Settings, ChevronRight, CheckCircle2, ShieldCheck, ShoppingCart, Star } from "lucide-react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import Image from "next/image";
+import { doc, getDoc, updateDoc, collection, onSnapshot, setDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 
 const LocationPickerMap = dynamic(() => import("@/components/LocationPickerMap"), { ssr: false });
 
 export default function Account() {
   const { user, role, isLoading } = useAuthStore();
   const [showKycForm, setShowKycForm] = useState(false);
+  const [showEditProfile, setShowEditProfile] = useState(false);
+  const [showFavorites, setShowFavorites] = useState(false);
+  
   const [kycLocation, setKycLocation] = useState({ lat: -6.200000, lng: 106.816666 });
   const [kycBusinessName, setKycBusinessName] = useState("");
+  const [kycAddress, setKycAddress] = useState("");
+  const [kycNpwp, setKycNpwp] = useState("");
+  
+  const [ktpFile, setKtpFile] = useState<File | null>(null);
+  const [npwpFile, setNpwpFile] = useState<File | null>(null);
+  const [storeFile, setStoreFile] = useState<File | null>(null);
+
+  const [profileData, setProfileData] = useState({ name: "", address: "" });
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [favoriteStores, setFavoriteStores] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (user) {
+      const fetchUserData = async () => {
+        const docSnap = await getDoc(doc(db, "users", user.uid));
+        if (docSnap.exists()) {
+          const data = docSnap.data();
+          setProfileData({
+            name: data.name || user.displayName || "Pengguna Taniga",
+            address: data.address || ""
+          });
+        }
+      };
+      fetchUserData();
+
+      // Subscribe realtime ke koleksi favorites
+      const unsubscribe = onSnapshot(collection(db, `users/${user.uid}/favorites`), (snapshot) => {
+        const stores: any[] = [];
+        snapshot.forEach((doc) => {
+          stores.push({ id: doc.id, ...doc.data() });
+        });
+        setFavoriteStores(stores);
+      });
+      return () => unsubscribe();
+    }
+  }, [user]);
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setIsSavingProfile(true);
+    try {
+      await updateDoc(doc(db, "users", user.uid), {
+        name: profileData.name,
+        address: profileData.address
+      });
+      alert("Profil berhasil diperbarui!");
+      setShowEditProfile(false);
+    } catch (error) {
+      console.error("Gagal update profil:", error);
+      alert("Terjadi kesalahan saat menyimpan profil.");
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -62,7 +122,7 @@ export default function Account() {
               <UserCircle className="w-16 h-16 text-white" />
             </div>
             <div className="text-center md:text-left">
-              <h2 className="text-2xl md:text-3xl font-bold font-poppins text-white tracking-tight">{user.displayName || "Pengguna Taniga"}</h2>
+              <h2 className="text-2xl md:text-3xl font-bold font-poppins text-white tracking-tight">{profileData.name || user.displayName || "Pengguna Taniga"}</h2>
               <p className="text-sm text-white/80 mt-1">{user.email}</p>
               <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 bg-taniga-mint text-taniga-pine text-[10px] md:text-xs font-bold rounded-full uppercase tracking-wider shadow-sm">
                 <ShieldCheck className="w-3 h-3" /> Akun Terverifikasi ({role})
@@ -110,28 +170,69 @@ export default function Account() {
               className="space-y-5"
               onSubmit={async (e) => {
                 e.preventDefault();
+                if (!ktpFile || !npwpFile || !storeFile) {
+                  alert("Foto KTP, Foto NPWP, dan Foto Toko wajib diunggah.");
+                  return;
+                }
+
                 const btn = e.currentTarget.querySelector('button[type="submit"]') as HTMLButtonElement;
                 const originalText = btn.innerHTML;
                 btn.innerHTML = '<div class="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div> Menyimpan...';
                 btn.disabled = true;
                 
                 try {
-                  const { doc, setDoc } = await import("firebase/firestore");
-                  const { db } = await import("@/lib/firebase");
                   if (user) {
-                    await setDoc(doc(db, "kyc_documents", user.uid), {
-                      status: "pending",
+                    // Helper untuk compress image menjadi Base64 string (agar cukup di Firestore 1MB limit dan 100% Free)
+                    const compressImageToBase64 = (file: File): Promise<string> => {
+                      return new Promise((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.readAsDataURL(file);
+                        reader.onload = (event) => {
+                          const img = new window.Image();
+                          img.src = event.target?.result as string;
+                          img.onload = () => {
+                            const canvas = document.createElement("canvas");
+                            const MAX_WIDTH = 800;
+                            const scaleSize = MAX_WIDTH / img.width;
+                            canvas.width = MAX_WIDTH;
+                            canvas.height = img.height * scaleSize;
+                            const ctx = canvas.getContext("2d");
+                            ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
+                            // Kualitas 0.6 untuk mengurangi ukuran Base64 string drastis
+                            const dataUrl = canvas.toDataURL("image/jpeg", 0.6);
+                            resolve(dataUrl);
+                          };
+                          img.onerror = (err) => reject(err);
+                        };
+                        reader.onerror = (err) => reject(err);
+                      });
+                    };
+
+                    const ktpUrl = await compressImageToBase64(ktpFile);
+                    const npwpUrl = await compressImageToBase64(npwpFile);
+                    const storeUrl = await compressImageToBase64(storeFile);
+
+                    await setDoc(doc(db, "kyc_submissions", user.uid), {
+                      uid: user.uid,
+                      status: "PENDING",
                       businessName: kycBusinessName,
+                      address: kycAddress,
+                      npwpNumber: kycNpwp,
                       lat: kycLocation.lat,
                       lng: kycLocation.lng,
+                      ktpUrl,
+                      npwpUrl,
+                      storeUrl,
+                      userName: user.displayName || profileData.name || "User",
+                      userEmail: user.email,
                       submittedAt: new Date().toISOString(),
                     });
-                    alert("Dokumen KYC berhasil diajukan dan sedang direview oleh Admin Taniga.");
+                    alert("Pengajuan berhasil dikirim. Tunggu 3x24 jam untuk diverifikasi dan bisa diakses.");
                     setShowKycForm(false);
                   }
                 } catch (error) {
-                  alert("Gagal mengirim KYC. Pastikan konfigurasi Firebase Anda sudah benar.");
-                  console.error(error);
+                  alert("Gagal mengirim KYC. Pastikan Firestore Rules Anda mengizinkan write ke koleksi 'kyc_submissions'.");
+                  console.error("KYC Submit Error:", error);
                 } finally {
                   btn.innerHTML = originalText;
                   btn.disabled = false;
@@ -139,19 +240,42 @@ export default function Account() {
               }}
             >
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1.5 uppercase tracking-wider">Nama Usaha / Koperasi</label>
+                <label className="block text-xs font-bold text-gray-700 mb-1.5 uppercase tracking-wider">Nama Usaha / Toko</label>
                 <input 
                   type="text" 
                   value={kycBusinessName}
                   onChange={(e) => setKycBusinessName(e.target.value)}
-                  className="w-full text-sm px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-4 focus:ring-taniga-mint focus:border-taniga-emerald focus:bg-white transition-all" 
+                  className="w-full text-sm px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-4 focus:ring-taniga-mint focus:border-taniga-emerald" 
                   placeholder="Misal: Koperasi Tani Makmur" 
                   required 
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1.5 uppercase tracking-wider">Lokasi Gudang / Lahan (Penjemputan)</label>
+                <label className="block text-xs font-bold text-gray-700 mb-1.5 uppercase tracking-wider">Alamat Lengkap Sesuai KTP</label>
+                <textarea 
+                  value={kycAddress}
+                  onChange={(e) => setKycAddress(e.target.value)}
+                  className="w-full text-sm px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-4 focus:ring-taniga-mint focus:border-taniga-emerald resize-none h-20" 
+                  placeholder="Jl. Merdeka No 12..." 
+                  required 
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1.5 uppercase tracking-wider">Nomor NPWP</label>
+                <input 
+                  type="text" 
+                  value={kycNpwp}
+                  onChange={(e) => setKycNpwp(e.target.value)}
+                  className="w-full text-sm px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-4 focus:ring-taniga-mint focus:border-taniga-emerald" 
+                  placeholder="12.345.678.9-012.000" 
+                  required 
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1.5 uppercase tracking-wider">Lokasi Toko / Lahan (Penjemputan)</label>
                 <p className="text-[10px] text-gray-500 mb-2">Tandai lokasi presisi agar tim logistik mudah melakukan penjemputan kargo IoT.</p>
                 <LocationPickerMap 
                   initialLat={kycLocation.lat} 
@@ -160,20 +284,48 @@ export default function Account() {
                 />
               </div>
               
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1.5 uppercase tracking-wider">Upload KTP (Wajib)</label>
-                  <div className="w-full h-32 border-2 border-dashed border-gray-300 rounded-2xl flex flex-col items-center justify-center text-gray-500 hover:bg-taniga-mint/30 hover:border-taniga-emerald hover:text-taniga-emerald transition-colors cursor-pointer group">
-                    <FileText className="w-8 h-8 mb-2 group-hover:scale-110 transition-transform" />
-                    <span className="text-xs font-medium">Pilih File PDF/JPG</span>
-                  </div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1.5 uppercase tracking-wider">Upload KTP</label>
+                  <label className="w-full h-32 border-2 border-dashed border-gray-300 rounded-2xl flex flex-col items-center justify-center text-gray-500 hover:bg-taniga-mint/30 hover:border-taniga-emerald hover:text-taniga-emerald transition-colors cursor-pointer group relative overflow-hidden">
+                    <input type="file" accept="image/*" onChange={(e) => setKtpFile(e.target.files?.[0] || null)} className="hidden" />
+                    {ktpFile ? (
+                      <span className="text-xs font-medium text-taniga-emerald text-center px-2">{ktpFile.name}</span>
+                    ) : (
+                      <>
+                        <FileText className="w-8 h-8 mb-2 group-hover:scale-110 transition-transform" />
+                        <span className="text-xs font-medium">Pilih File Foto</span>
+                      </>
+                    )}
+                  </label>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1.5 uppercase tracking-wider">Upload NPWP (Opsional)</label>
-                  <div className="w-full h-32 border-2 border-dashed border-gray-300 rounded-2xl flex flex-col items-center justify-center text-gray-500 hover:bg-taniga-mint/30 hover:border-taniga-emerald hover:text-taniga-emerald transition-colors cursor-pointer group">
-                    <CheckCircle2 className="w-8 h-8 mb-2 group-hover:scale-110 transition-transform" />
-                    <span className="text-xs font-medium">Pilih File PDF/JPG</span>
-                  </div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1.5 uppercase tracking-wider">Upload NPWP</label>
+                  <label className="w-full h-32 border-2 border-dashed border-gray-300 rounded-2xl flex flex-col items-center justify-center text-gray-500 hover:bg-taniga-mint/30 hover:border-taniga-emerald hover:text-taniga-emerald transition-colors cursor-pointer group relative overflow-hidden">
+                    <input type="file" accept="image/*" onChange={(e) => setNpwpFile(e.target.files?.[0] || null)} className="hidden" />
+                    {npwpFile ? (
+                      <span className="text-xs font-medium text-taniga-emerald text-center px-2">{npwpFile.name}</span>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="w-8 h-8 mb-2 group-hover:scale-110 transition-transform" />
+                        <span className="text-xs font-medium">Pilih File Foto</span>
+                      </>
+                    )}
+                  </label>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1.5 uppercase tracking-wider">Upload Toko</label>
+                  <label className="w-full h-32 border-2 border-dashed border-gray-300 rounded-2xl flex flex-col items-center justify-center text-gray-500 hover:bg-taniga-mint/30 hover:border-taniga-emerald hover:text-taniga-emerald transition-colors cursor-pointer group relative overflow-hidden">
+                    <input type="file" accept="image/*" onChange={(e) => setStoreFile(e.target.files?.[0] || null)} className="hidden" />
+                    {storeFile ? (
+                      <span className="text-xs font-medium text-taniga-emerald text-center px-2">{storeFile.name}</span>
+                    ) : (
+                      <>
+                        <Store className="w-8 h-8 mb-2 group-hover:scale-110 transition-transform" />
+                        <span className="text-xs font-medium">Pilih File Foto</span>
+                      </>
+                    )}
+                  </label>
                 </div>
               </div>
               
@@ -188,25 +340,125 @@ export default function Account() {
 
         {/* Menu List */}
         <div className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
-          {[
-            { label: "Pesanan Saya", icon: FileText, desc: "Lacak status dan riwayat" },
-            { label: "Pengaturan Akun", icon: Settings, desc: "Keamanan dan kata sandi" },
-          ].map((item, i) => (
-            <div key={i} className="flex items-center justify-between p-5 border-b border-gray-50 last:border-0 hover:bg-gray-50 cursor-pointer transition-colors group">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 bg-gray-50 group-hover:bg-white rounded-xl flex items-center justify-center shadow-sm border border-gray-100 transition-colors">
-                  <item.icon className="w-6 h-6 text-gray-500 group-hover:text-taniga-emerald transition-colors" />
+          <div 
+            onClick={() => setShowEditProfile(!showEditProfile)}
+            className="flex items-center justify-between p-5 border-b border-gray-50 hover:bg-gray-50 cursor-pointer transition-colors group"
+          >
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 bg-gray-50 group-hover:bg-white rounded-xl flex items-center justify-center shadow-sm border border-gray-100 transition-colors">
+                <Settings className="w-6 h-6 text-gray-500 group-hover:text-taniga-emerald transition-colors" />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-gray-800">Edit Profil</h4>
+                <p className="text-xs text-gray-500 mt-0.5">Ubah nama penerima dan alamat</p>
+              </div>
+            </div>
+            <ChevronRight className={`w-5 h-5 text-gray-300 group-hover:text-taniga-emerald transition-transform ${showEditProfile ? 'rotate-90' : ''}`} />
+          </div>
+
+          {/* Form Edit Profil */}
+          {showEditProfile && (
+            <div className="p-5 bg-gray-50/50 border-b border-gray-100">
+              <form onSubmit={handleSaveProfile} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">Nama Penerima</label>
+                  <input 
+                    type="text" 
+                    value={profileData.name}
+                    onChange={(e) => setProfileData({...profileData, name: e.target.value})}
+                    className="w-full text-sm px-4 py-2 bg-white border border-gray-200 rounded-lg outline-none focus:ring-2 focus:ring-taniga-mint" 
+                    required 
+                  />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-gray-800">{item.label}</h4>
-                  <p className="text-xs text-gray-500 mt-0.5">{item.desc}</p>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">Alamat Pengiriman</label>
+                  <textarea 
+                    value={profileData.address}
+                    onChange={(e) => setProfileData({...profileData, address: e.target.value})}
+                    className="w-full text-sm px-4 py-2 bg-white border border-gray-200 rounded-lg outline-none focus:ring-2 focus:ring-taniga-mint h-24 resize-none" 
+                    placeholder="Contoh: Jl. Semeru No. 12, Malang..."
+                    required 
+                  />
                 </div>
-              </div>
-              <ChevronRight className="w-5 h-5 text-gray-300 group-hover:text-taniga-emerald transition-colors transform group-hover:translate-x-1" />
+                <div className="flex justify-end pt-2">
+                  <button 
+                    type="submit" 
+                    disabled={isSavingProfile}
+                    className="px-6 py-2 bg-taniga-emerald text-white rounded-lg text-sm font-bold hover:bg-taniga-pine transition-all disabled:opacity-50"
+                  >
+                    {isSavingProfile ? "Menyimpan..." : "Simpan Perubahan"}
+                  </button>
+                </div>
+              </form>
             </div>
-          ))}
+          )}
+
+          <div className="flex items-center justify-between p-5 border-b border-gray-50 hover:bg-gray-50 cursor-pointer transition-colors group">
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 bg-gray-50 group-hover:bg-white rounded-xl flex items-center justify-center shadow-sm border border-gray-100 transition-colors">
+                <FileText className="w-6 h-6 text-gray-500 group-hover:text-taniga-emerald transition-colors" />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-gray-800">Pesanan Saya</h4>
+                <p className="text-xs text-gray-500 mt-0.5">Lacak status dan riwayat</p>
+              </div>
+            </div>
+            <ChevronRight className="w-5 h-5 text-gray-300 group-hover:text-taniga-emerald transition-colors transform group-hover:translate-x-1" />
+          </div>
+
+          <div 
+            onClick={() => setShowFavorites(!showFavorites)}
+            className="flex items-center justify-between p-5 border-b border-gray-50 hover:bg-gray-50 cursor-pointer transition-colors group"
+          >
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 bg-gray-50 group-hover:bg-white rounded-xl flex items-center justify-center shadow-sm border border-gray-100 transition-colors">
+                <Store className="w-6 h-6 text-gray-500 group-hover:text-taniga-emerald transition-colors" />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-gray-800">Toko Favorit</h4>
+                <p className="text-xs text-gray-500 mt-0.5">Lihat daftar supplier langganan</p>
+              </div>
+            </div>
+            <div className="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-taniga-emerald focus:ring-offset-2 bg-gray-200">
+              <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${showFavorites ? 'translate-x-6 bg-taniga-emerald' : 'translate-x-1'}`} />
+            </div>
+          </div>
         </div>
         
+        {/* Toko Favorit Section */}
+        {showFavorites && (
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-gray-100 animate-in fade-in duration-300">
+            <h3 className="text-lg font-bold font-poppins text-gray-800 mb-4">Daftar Toko Favorit</h3>
+            <div className="space-y-4">
+              {favoriteStores.length > 0 ? (
+                favoriteStores.map((store) => (
+                  <div key={store.id} className="flex items-center justify-between p-4 border border-gray-100 rounded-2xl hover:border-taniga-emerald/30 transition-colors">
+                    <div className="flex items-center gap-4">
+                      <div className="w-14 h-14 bg-gray-100 rounded-full overflow-hidden relative flex items-center justify-center">
+                        <Store className="w-6 h-6 text-gray-400" />
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-gray-800">{store.supplierName}</h4>
+                        <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1">
+                          <Star className="w-3 h-3 text-orange-400 fill-orange-400" /> Suplier Terverifikasi
+                        </p>
+                      </div>
+                    </div>
+                    <button className="px-4 py-2 bg-taniga-mint text-taniga-pine text-xs font-bold rounded-lg hover:bg-taniga-emerald hover:text-white transition-colors">
+                      Kunjungi
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <div className="text-center py-8 text-gray-500 text-sm">
+                  <Store className="w-12 h-12 mx-auto mb-2 opacity-20" />
+                  Belum ada toko yang difavoritkan.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         <button 
           onClick={() => {
             useAuthStore.getState().logout();
