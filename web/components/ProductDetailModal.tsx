@@ -142,11 +142,11 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
     }
     try {
       const supplierId = product.supplierId || '123';
-      const storeName = product.supplierName || "Koperasi Makmur";
+      const storeName = product.supplierName || "Koperasi Tani Makmur";
       const chatId = await getOrCreateChat(user.uid, supplierId, storeName, user.displayName || "Pembeli");
       onClose();
       router.push(`/messages/${chatId}`);
-    } catch (err) {
+    } catch {
       showToast("Gagal memulai chat", "error");
     }
   };

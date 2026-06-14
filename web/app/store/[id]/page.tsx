@@ -3,14 +3,18 @@
 import ResponsiveLayout from "@/components/ResponsiveLayout";
 import { Star, MessageCircle, Plus } from "lucide-react";
 import Image from "next/image";
-import { useState, useEffect } from "react";
-import { collection, doc, setDoc, query, where, onSnapshot, getDocs } from "firebase/firestore";
+import { useState, useEffect, use } from "react";
+import { collection, doc, query, where, onSnapshot, getDocs, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuthStore } from "@/store/authStore";
 import { useToast } from "@/components/ToastProvider";
 import { getOrCreateChat } from "@/lib/chat";
 
-export default function StoreProfilePage({ params }: { params: { id: string } }) {
+import { useRouter } from "next/navigation";
+
+export default function StoreProfilePage(props: { params: Promise<{ id: string }> }) {
+  const router = useRouter();
+  const params = use(props.params);
   const { user } = useAuthStore();
   const { showToast } = useToast();
   const [products, setProducts] = useState<any[]>([]);
@@ -51,28 +55,32 @@ export default function StoreProfilePage({ params }: { params: { id: string } })
       unsubscribeProducts();
       unsubscribeStore();
     };
-  }, [params.id]);
+  }, [params.id, user]);
 
   const filteredProducts = activeTab === "Halaman Utama" || activeTab === "Semua Produk" 
     ? products 
     : products.filter((p) => p.category?.toLowerCase() === activeTab.toLowerCase());
 
-  const handleUpdateCart = async (e: React.MouseEvent, product: any) => {
-    e.stopPropagation();
+  const toggleFavorite = async () => {
     if (!user) {
-      showToast("Silakan masuk (login) terlebih dahulu", "error");
+      showToast("Anda harus login untuk memfavoritkan toko.", "error");
       return;
     }
     try {
-      await setDoc(doc(db, `users/${user.uid}/cart`, product.id.toString()), {
-        ...product,
-        qty: 1,
-        addedAt: new Date().toISOString()
-      }, { merge: true });
-      showToast("Produk ditambahkan ke keranjang", "success");
+      const favRef = doc(db, `users/${user.uid}/favorites`, params.id);
+      if (isFavorite) {
+        await setDoc(favRef, { deleted: true }, { merge: true });
+        setIsFavorite(false);
+      } else {
+        await setDoc(favRef, {
+          supplierId: params.id,
+          supplierName: storeData?.displayName || storeData?.supplierName || storeData?.name || "Koperasi Tani Makmur",
+          addedAt: new Date().toISOString()
+        });
+        setIsFavorite(true);
+      }
     } catch (error) {
-      console.error("Gagal update keranjang:", error);
-      showToast("Gagal update keranjang", "error");
+      console.error("Gagal update favorit:", error);
     }
   };
 
@@ -82,10 +90,10 @@ export default function StoreProfilePage({ params }: { params: { id: string } })
       return;
     }
     try {
-      const storeName = storeData?.displayName || storeData?.supplierName || storeData?.name || "Koperasi Makmur";
+      const storeName = storeData?.displayName || storeData?.supplierName || storeData?.name || "Koperasi Tani Makmur";
       const chatId = await getOrCreateChat(user.uid, params.id, storeName, user.displayName || "Pembeli");
       router.push(`/messages/${chatId}`);
-    } catch (err) {
+    } catch {
       showToast("Gagal memulai chat", "error");
     }
   };
@@ -112,7 +120,7 @@ export default function StoreProfilePage({ params }: { params: { id: string } })
                 <div className="relative z-10">
                   <div className="w-20 h-20 bg-white rounded-full flex items-center justify-center border-2 border-white overflow-hidden shrink-0 shadow-sm">
                     <span className="text-2xl font-bold text-taniga-pine">
-                      {(storeData?.displayName || storeData?.supplierName || storeData?.name || "Koperasi Makmur").charAt(0).toUpperCase()}
+                      {(storeData?.displayName || storeData?.supplierName || storeData?.name || "Koperasi Tani Makmur").charAt(0).toUpperCase()}
                     </span>
                   </div>
                   <div className="absolute -bottom-2 -left-1 bg-taniga-emerald text-white text-[10px] font-bold px-2 py-0.5 rounded-sm">
@@ -120,7 +128,7 @@ export default function StoreProfilePage({ params }: { params: { id: string } })
                   </div>
                 </div>
                 <div className="z-10">
-                  <h1 className="text-lg font-bold text-white mb-1">{storeData?.displayName || storeData?.supplierName || storeData?.name || "Koperasi Makmur"}</h1>
+                  <h1 className="text-lg font-bold text-white mb-1">{storeData?.displayName || storeData?.supplierName || storeData?.name || "Koperasi Tani Makmur"}</h1>
                   <p className="text-xs text-white/80 mb-3">Aktif {storeData?.lastActive || "5 jam lalu"}</p>
                   <div className="flex gap-2">
                     <button onClick={toggleFavorite} className="flex items-center gap-1.5 px-4 py-1.5 border border-white/40 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-lg transition-colors backdrop-blur-sm">

@@ -14,7 +14,7 @@ export async function getOrCreateChat(userId: string, supplierId: string, suppli
         participants: [userId, supplierId],
         supplierId,
         userId,
-        supplierName: supplierName || "Penjual",
+        supplierName: supplierName || "Koperasi Tani Makmur",
         userName: userName || "Pembeli",
         lastMessage: "Memulai percakapan...",
         updatedAt: serverTimestamp(),
