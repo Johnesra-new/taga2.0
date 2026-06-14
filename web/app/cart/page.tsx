@@ -23,6 +23,8 @@ export default function Cart() {
   const [cartItems, setCartItems] = useState<any[]>([]);
   const [cartTotal, setCartTotal] = useState(0);
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
+  const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
+  const [hasInitializedCart, setHasInitializedCart] = useState(false);
 
 
   useEffect(() => {
@@ -48,20 +50,66 @@ export default function Cart() {
     if (user) {
       const unsubscribe = onSnapshot(collection(db, `users/${user.uid}/cart`), (snapshot) => {
         const items: any[] = [];
-        let total = 0;
         snapshot.forEach((doc) => {
           const data = doc.data();
           items.push({ id: doc.id, ...data });
-          // Parse price: "Rp 15.000" -> 15000
-          const priceNum = parseInt(data.price.replace(/\D/g, ''), 10) || 0;
-          total += priceNum * (data.qty || 1);
         });
         setCartItems(items);
-        setCartTotal(total);
+        
+        setSelectedItems(prev => {
+          const next = new Set(prev);
+          if (!hasInitializedCart && items.length > 0) {
+            items.forEach(i => next.add(i.id));
+            setHasInitializedCart(true);
+          }
+          const currentIds = new Set(items.map(i => i.id));
+          for (const id of next) {
+            if (!currentIds.has(id)) next.delete(id);
+          }
+          return next;
+        });
       });
       return () => unsubscribe();
     }
-  }, [user]);
+  }, [user, hasInitializedCart]);
+
+  useEffect(() => {
+    let total = 0;
+    cartItems.forEach(item => {
+      if (selectedItems.has(item.id)) {
+        const priceNum = parseInt(item.price.replace(/\D/g, ''), 10) || 0;
+        total += priceNum * (item.qty || 1);
+      }
+    });
+    setCartTotal(total);
+  }, [cartItems, selectedItems]);
+
+  const handleToggleItem = (itemId: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    e.stopPropagation();
+    const next = new Set(selectedItems);
+    if (next.has(itemId)) next.delete(itemId);
+    else next.add(itemId);
+    setSelectedItems(next);
+  };
+
+  const handleToggleStore = (storeItems: any[], e: React.ChangeEvent<HTMLInputElement>) => {
+    e.stopPropagation();
+    const next = new Set(selectedItems);
+    const isAllSelected = storeItems.length > 0 && storeItems.every(i => next.has(i.id));
+    if (isAllSelected) {
+      storeItems.forEach(i => next.delete(i.id));
+    } else {
+      storeItems.forEach(i => next.add(i.id));
+    }
+    setSelectedItems(next);
+  };
+
+  const groupedItems = cartItems.reduce((acc, item) => {
+    const store = item.supplierName || "Koperasi Unit Desa Batu (KUD Batu)";
+    if (!acc[store]) acc[store] = [];
+    acc[store].push(item);
+    return acc;
+  }, {} as Record<string, any[]>);
 
   const handleSaveAddress = async () => {
     if (!user) {
@@ -105,7 +153,14 @@ export default function Cart() {
   const handleCheckout = async () => {
     setIsProcessing(true);
     try {
-      const items = cartItems.map(item => ({
+      const checkoutItems = cartItems.filter(item => selectedItems.has(item.id));
+      if (checkoutItems.length === 0) {
+        alert("Pilih minimal satu produk untuk di-checkout.");
+        setIsProcessing(false);
+        return;
+      }
+
+      const items = checkoutItems.map(item => ({
         id: item.id.toString(),
         price: parseInt(item.price.replace(/\\D/g, ''), 10) || 0,
         quantity: item.qty || 1,
@@ -147,8 +202,8 @@ export default function Cart() {
                 status: "processing",
                 createdAt: new Date().toISOString(),
               });
-              // Clear cart
-              for (const item of cartItems) {
+              // Clear ONLY checked out items from cart
+              for (const item of checkoutItems) {
                 await deleteDoc(doc(db, `users/${user.uid}/cart`, item.id.toString()));
               }
             }
@@ -212,58 +267,76 @@ export default function Cart() {
             <h1 className="hidden md:block text-2xl font-bold font-poppins text-gray-800 mb-6">Keranjang Belanja</h1>
             
             {cartItems.length > 0 ? (
-              <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
-                {/* Header Koperasi */}
-                <div className="px-5 py-4 bg-gray-50 border-b border-gray-100 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <input type="checkbox" className="w-4 h-4 text-taniga-emerald rounded border-gray-300 focus:ring-taniga-emerald" defaultChecked />
-                    <span className="font-bold text-gray-800 text-sm">Koperasi Tani Makmur</span>
-                  </div>
-                  <span className="text-[10px] bg-taniga-mint text-taniga-pine font-bold px-2 py-1 rounded uppercase tracking-wider">Suplier B2B</span>
-                </div>
-                
-                {/* Items */}
-                <div className="divide-y divide-gray-100">
-                  {cartItems.map((item) => (
-                    <div 
-                      key={item.id} 
-                      onClick={() => setSelectedProduct(item)}
-                      className="p-5 flex gap-4 bg-white hover:bg-gray-50/50 transition-colors cursor-pointer"
-                    >
-                      <div className="pt-2" onClick={(e) => e.stopPropagation()}>
-                        <input type="checkbox" className="w-4 h-4 text-taniga-emerald rounded border-gray-300 focus:ring-taniga-emerald" defaultChecked />
-                      </div>
-                      <div className="w-20 h-20 md:w-24 md:h-24 bg-gray-100 rounded-2xl overflow-hidden shrink-0 border border-gray-100 shadow-sm relative">
-                        <Image src={item.image} alt={item.name} fill sizes="96px" className="object-cover" />
-                      </div>
-                      <div className="flex-1 flex flex-col justify-between">
-                        <div>
-                          <h4 className="font-semibold text-sm md:text-base text-gray-800">{item.name}</h4>
-                          <p className="text-xs text-taniga-emerald font-bold font-poppins mt-1">{item.price}</p>
+              <div className="space-y-4">
+                {Object.entries(groupedItems).map(([storeName, storeItems]) => {
+                  const isAllSelected = storeItems.length > 0 && storeItems.every((i: any) => selectedItems.has(i.id));
+
+                  return (
+                    <div key={storeName} className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+                      {/* Header Koperasi */}
+                      <div className="px-5 py-4 bg-gray-50 border-b border-gray-100 flex items-center justify-between">
+                        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                          <input 
+                            type="checkbox" 
+                            className="w-4 h-4 text-taniga-emerald rounded border-gray-300 focus:ring-taniga-emerald" 
+                            checked={isAllSelected}
+                            onChange={(e) => handleToggleStore(storeItems, e)} 
+                          />
+                          <span className="font-bold text-gray-800 text-sm">{storeName}</span>
                         </div>
-                        <div className="flex items-center justify-between mt-3" onClick={(e) => e.stopPropagation()}>
-                          <button 
-                            onClick={() => handleRemoveItem(item.id)}
-                            className="text-gray-400 hover:text-taniga-danger transition-colors flex items-center gap-1 text-xs"
+                        <span className="text-[10px] bg-taniga-mint text-taniga-pine font-bold px-2 py-1 rounded uppercase tracking-wider">Suplier B2B</span>
+                      </div>
+                      
+                      {/* Items */}
+                      <div className="divide-y divide-gray-100">
+                        {storeItems.map((item: any) => (
+                          <div 
+                            key={item.id} 
+                            onClick={() => setSelectedProduct(item)}
+                            className="p-5 flex gap-4 bg-white hover:bg-gray-50/50 transition-colors cursor-pointer"
                           >
-                            <Trash2 className="w-4 h-4" /> <span className="hidden md:inline">Hapus</span>
-                          </button>
-                          <div className="flex items-center gap-3 bg-white border border-gray-200 rounded-xl p-1 shadow-sm">
-                            <button 
-                              onClick={() => handleUpdateQty(item.id, item.qty, -1)}
-                              className="w-7 h-7 flex items-center justify-center text-gray-500 font-bold hover:bg-gray-100 rounded-lg"
-                            >-</button>
-                            <span className="text-sm font-semibold w-8 text-center">{item.qty || 1} {item.unit || "kg"}</span>
-                            <button 
-                              onClick={() => handleUpdateQty(item.id, item.qty, 1)}
-                              className="w-7 h-7 flex items-center justify-center text-taniga-emerald font-bold hover:bg-taniga-mint rounded-lg"
-                            >+</button>
+                            <div className="pt-2" onClick={(e) => e.stopPropagation()}>
+                              <input 
+                                type="checkbox" 
+                                className="w-4 h-4 text-taniga-emerald rounded border-gray-300 focus:ring-taniga-emerald" 
+                                checked={selectedItems.has(item.id)}
+                                onChange={(e) => handleToggleItem(item.id, e)} 
+                              />
+                            </div>
+                            <div className="w-20 h-20 md:w-24 md:h-24 bg-gray-100 rounded-2xl overflow-hidden shrink-0 border border-gray-100 shadow-sm relative">
+                              <Image src={item.image} alt={item.name} fill sizes="96px" className="object-cover" />
+                            </div>
+                            <div className="flex-1 flex flex-col justify-between">
+                              <div>
+                                <h4 className="font-semibold text-sm md:text-base text-gray-800">{item.name}</h4>
+                                <p className="text-xs text-taniga-emerald font-bold font-poppins mt-1">{item.price}</p>
+                              </div>
+                              <div className="flex items-center justify-between mt-3" onClick={(e) => e.stopPropagation()}>
+                                <button 
+                                  onClick={(e) => { e.stopPropagation(); handleRemoveItem(item.id); }}
+                                  className="text-gray-400 hover:text-taniga-danger transition-colors flex items-center gap-1 text-xs"
+                                >
+                                  <Trash2 className="w-4 h-4" /> <span className="hidden md:inline">Hapus</span>
+                                </button>
+                                <div className="flex items-center gap-3 bg-white border border-gray-200 rounded-xl p-1 shadow-sm">
+                                  <button 
+                                    onClick={(e) => { e.stopPropagation(); handleUpdateQty(item.id, item.qty, -1); }}
+                                    className="w-7 h-7 flex items-center justify-center text-gray-500 font-bold hover:bg-gray-100 rounded-lg"
+                                  >-</button>
+                                  <span className="text-sm font-semibold w-8 text-center">{item.qty || 1} {item.unit || "kg"}</span>
+                                  <button 
+                                    onClick={(e) => { e.stopPropagation(); handleUpdateQty(item.id, item.qty, 1); }}
+                                    className="w-7 h-7 flex items-center justify-center text-taniga-emerald font-bold hover:bg-taniga-mint rounded-lg"
+                                  >+</button>
+                                </div>
+                              </div>
+                            </div>
                           </div>
-                        </div>
+                        ))}
                       </div>
                     </div>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
             ) : (
               <div className="py-20 text-center text-gray-500 bg-white rounded-3xl border border-gray-100 flex flex-col items-center justify-center">
@@ -387,7 +460,7 @@ export default function Cart() {
                   
                   <button 
                     onClick={handleCheckout}
-                    disabled={isProcessing || !isAddressSaved}
+                    disabled={isProcessing || !isAddressSaved || selectedItems.size === 0}
                     className="w-full bg-taniga-emerald text-white py-3.5 rounded-xl font-bold hover:bg-taniga-pine active:scale-95 transition-all shadow-md shadow-taniga-emerald/20 flex items-center justify-center gap-2 disabled:opacity-70 disabled:hover:bg-taniga-emerald disabled:active:scale-100"
                   >
                     {isProcessing ? (
@@ -397,6 +470,8 @@ export default function Cart() {
                       </>
                     ) : !isAddressSaved ? (
                       "Isi Alamat Dahulu"
+                    ) : selectedItems.size === 0 ? (
+                      "Pilih Produk"
                     ) : (
                       "Checkout Pembayaran"
                     )}
