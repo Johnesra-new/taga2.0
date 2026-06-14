@@ -11,6 +11,7 @@ import { db } from "@/lib/firebase";
 import Image from "next/image";
 
 const LocationPickerMap = dynamic(() => import("@/components/LocationPickerMap"), { ssr: false });
+import ProductDetailModal from "@/components/ProductDetailModal";
 
 export default function Cart() {
   const router = useRouter();
@@ -21,6 +22,7 @@ export default function Cart() {
   const [isLoadingAddress, setIsLoadingAddress] = useState(true);
   const [cartItems, setCartItems] = useState<any[]>([]);
   const [cartTotal, setCartTotal] = useState(0);
+  const [selectedProduct, setSelectedProduct] = useState<any>(null);
 
 
   useEffect(() => {
@@ -130,15 +132,46 @@ export default function Cart() {
       if (data.token) {
         // @ts-expect-error - window.snap is injected dynamically by Midtrans
         window.snap.pay(data.token, {
-          onSuccess: function (result: any) {
+          onSuccess: async function (result: any) {
             console.log("Success:", result);
+            // Save order to Firestore
+            if (user) {
+              const orderId = result.order_id || `TANIGA-${Date.now()}`;
+              await setDoc(doc(db, "orders", orderId), {
+                userId: user.uid,
+                customerName: addressData.name,
+                customerPhone: addressData.phone,
+                address: addressData,
+                items: cartItems,
+                totalAmount: cartTotal + 15000 + 5000,
+                status: "processing",
+                createdAt: new Date().toISOString(),
+              });
+              // Clear cart
+              for (const item of cartItems) {
+                await deleteDoc(doc(db, `users/${user.uid}/cart`, item.id.toString()));
+              }
+            }
             alert("Pembayaran berhasil!");
-            router.push('/supplier/orders');
+            router.push('/orders');
           },
-          onPending: function (result: any) {
+          onPending: async function (result: any) {
             console.log("Pending:", result);
+            if (user) {
+              const orderId = result.order_id || `TANIGA-${Date.now()}`;
+              await setDoc(doc(db, "orders", orderId), {
+                userId: user.uid,
+                customerName: addressData.name,
+                customerPhone: addressData.phone,
+                address: addressData,
+                items: cartItems,
+                totalAmount: cartTotal + 15000 + 5000,
+                status: "pending",
+                createdAt: new Date().toISOString(),
+              });
+            }
             alert("Menunggu pembayaran Anda...");
-            router.push('/supplier/orders');
+            router.push('/orders');
           },
           onError: function (result: any) {
             console.error("Error:", result);
@@ -192,8 +225,12 @@ export default function Cart() {
                 {/* Items */}
                 <div className="divide-y divide-gray-100">
                   {cartItems.map((item) => (
-                    <div key={item.id} className="p-5 flex gap-4 bg-white hover:bg-gray-50/50 transition-colors">
-                      <div className="pt-2">
+                    <div 
+                      key={item.id} 
+                      onClick={() => setSelectedProduct(item)}
+                      className="p-5 flex gap-4 bg-white hover:bg-gray-50/50 transition-colors cursor-pointer"
+                    >
+                      <div className="pt-2" onClick={(e) => e.stopPropagation()}>
                         <input type="checkbox" className="w-4 h-4 text-taniga-emerald rounded border-gray-300 focus:ring-taniga-emerald" defaultChecked />
                       </div>
                       <div className="w-20 h-20 md:w-24 md:h-24 bg-gray-100 rounded-2xl overflow-hidden shrink-0 border border-gray-100 shadow-sm relative">
@@ -204,7 +241,7 @@ export default function Cart() {
                           <h4 className="font-semibold text-sm md:text-base text-gray-800">{item.name}</h4>
                           <p className="text-xs text-taniga-emerald font-bold font-poppins mt-1">{item.price}</p>
                         </div>
-                        <div className="flex items-center justify-between mt-3">
+                        <div className="flex items-center justify-between mt-3" onClick={(e) => e.stopPropagation()}>
                           <button 
                             onClick={() => handleRemoveItem(item.id)}
                             className="text-gray-400 hover:text-taniga-danger transition-colors flex items-center gap-1 text-xs"
@@ -371,6 +408,12 @@ export default function Cart() {
 
         </div>
       </div>
+
+      <ProductDetailModal 
+        product={selectedProduct} 
+        isOpen={!!selectedProduct} 
+        onClose={() => setSelectedProduct(null)} 
+      />
     </ResponsiveLayout>
   );
 }

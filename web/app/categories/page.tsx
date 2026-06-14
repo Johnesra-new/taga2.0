@@ -6,8 +6,11 @@ import Image from "next/image";
 
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { collection, getDocs } from "firebase/firestore";
+import { collection, getDocs, setDoc, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import ProductDetailModal from "@/components/ProductDetailModal";
+import { useAuthStore } from "@/store/authStore";
+import { useRouter } from "next/navigation";
 
 const DUMMY_CATEGORIES = [
   { name: "Semua", icon: "📦" },
@@ -25,6 +28,28 @@ function CategoriesContent() {
   const [activeCategory, setActiveCategory] = useState("Semua");
   const [searchQuery, setSearchQuery] = useState(initialQuery);
   const [products, setProducts] = useState<any[]>([]);
+  const [selectedProduct, setSelectedProduct] = useState<any>(null);
+  const { user } = useAuthStore();
+  const router = useRouter();
+
+  const handleUpdateCart = async (e: React.MouseEvent, product: any) => {
+    e.stopPropagation();
+    if (!user) {
+      router.push("/account");
+      return;
+    }
+    try {
+      const cartRef = doc(db, `users/${user.uid}/cart`, product.id.toString());
+      await setDoc(cartRef, {
+        ...product,
+        qty: 1,
+        addedAt: new Date().toISOString()
+      }, { merge: true });
+      alert("Produk berhasil ditambahkan ke keranjang!");
+    } catch (error) {
+      console.error("Gagal menambahkan ke keranjang:", error);
+    }
+  };
 
   useEffect(() => {
     if (initialQuery) {
@@ -107,7 +132,11 @@ function CategoriesContent() {
           {filteredProducts.length > 0 ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 md:gap-6">
               {filteredProducts.map((product) => (
-                <div key={product.id} className="bg-white border border-gray-100 rounded-3xl p-3 shadow-sm hover:shadow-xl hover:shadow-taniga-emerald/5 hover:-translate-y-1 transition-all duration-300 relative group flex flex-col h-full">
+                <div 
+                  key={product.id} 
+                  onClick={() => setSelectedProduct(product)}
+                  className="bg-white border border-gray-100 rounded-3xl p-3 shadow-sm hover:shadow-xl hover:shadow-taniga-emerald/5 hover:-translate-y-1 transition-all duration-300 relative group flex flex-col h-full cursor-pointer"
+                >
                   {product.discount && (
                     <div className="absolute top-4 left-4 bg-red-500 text-white text-[10px] font-bold px-2 py-1 rounded-full z-10 shadow-sm uppercase tracking-wide">
                       {product.discount}
@@ -145,7 +174,10 @@ function CategoriesContent() {
                         <p className="text-[10px] md:text-xs text-gray-500 mb-0.5">{product.unit}</p>
                         <p className="font-bold font-poppins text-taniga-pine text-xs md:text-base">{product.price}</p>
                       </div>
-                      <button className="w-8 h-8 bg-taniga-mint text-taniga-emerald rounded-full flex items-center justify-center hover:bg-taniga-emerald hover:text-white transition-colors transform active:scale-95 shadow-sm">
+                      <button 
+                        onClick={(e) => handleUpdateCart(e, product)}
+                        className="w-8 h-8 bg-taniga-mint text-taniga-emerald rounded-full flex items-center justify-center hover:bg-taniga-emerald hover:text-white transition-colors transform active:scale-95 shadow-sm"
+                      >
                         <ShoppingCart className="w-4 h-4" />
                       </button>
                     </div>
@@ -162,6 +194,12 @@ function CategoriesContent() {
           )}
         </div>
       </div>
+
+      <ProductDetailModal 
+        product={selectedProduct} 
+        isOpen={!!selectedProduct} 
+        onClose={() => setSelectedProduct(null)} 
+      />
     </ResponsiveLayout>
   );
 }

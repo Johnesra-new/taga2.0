@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Search, ShoppingCart, Bell, MessageCircle, Leaf, Star } from "lucide-react";
+import { Search, ShoppingCart, Bell, MessageCircle, Leaf, Star, LayoutGrid, Package } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { useState, useEffect } from "react";
 import { collection, onSnapshot } from "firebase/firestore";
@@ -75,23 +75,33 @@ export default function TopNavbar() {
         </div>
 
         {/* Actions */}
-        <div className="flex items-center gap-3 shrink-0">
-          <Link href="/categories" className="mr-2 text-sm font-bold text-gray-600 hover:text-taniga-emerald transition-colors">
-            Eksplor
+        <div className="flex items-center gap-2 shrink-0">
+          <Link href="/categories" className="group w-10 h-10 flex items-center justify-center text-gray-500 hover:text-taniga-emerald hover:bg-taniga-mint rounded-full transition-colors relative">
+            <LayoutGrid className="w-5 h-5" />
+            <span className="absolute top-full mt-1 scale-0 opacity-0 transition-all rounded-md bg-gray-800 px-2.5 py-1.5 text-[10px] font-bold text-white group-hover:scale-100 group-hover:opacity-100 whitespace-nowrap shadow-lg">Eksplor</span>
           </Link>
           
-          <Link href="/messages" className="w-10 h-10 flex items-center justify-center text-gray-500 hover:text-taniga-emerald hover:bg-taniga-mint rounded-full transition-colors relative">
+          {user && (
+            <Link href="/orders" className="group w-10 h-10 flex items-center justify-center text-gray-500 hover:text-taniga-emerald hover:bg-taniga-mint rounded-full transition-colors relative">
+              <Package className="w-5 h-5" />
+              <span className="absolute top-full mt-1 scale-0 opacity-0 transition-all rounded-md bg-gray-800 px-2.5 py-1.5 text-[10px] font-bold text-white group-hover:scale-100 group-hover:opacity-100 whitespace-nowrap shadow-lg">Pesanan</span>
+            </Link>
+          )}
+
+          <Link href="/messages" className="group w-10 h-10 flex items-center justify-center text-gray-500 hover:text-taniga-emerald hover:bg-taniga-mint rounded-full transition-colors relative">
             <MessageCircle className="w-5 h-5" />
             <span className="absolute top-2 right-2 w-2 h-2 bg-taniga-danger rounded-full border-2 border-white"></span>
+            <span className="absolute top-full mt-1 scale-0 opacity-0 transition-all rounded-md bg-gray-800 px-2.5 py-1.5 text-[10px] font-bold text-white group-hover:scale-100 group-hover:opacity-100 whitespace-nowrap shadow-lg">Pesan</span>
           </Link>
           
-          <div className="relative">
+          <div className="relative group">
             <button 
               onClick={() => setShowNotifications(!showNotifications)}
               className="w-10 h-10 flex items-center justify-center text-gray-500 hover:text-taniga-emerald hover:bg-taniga-mint rounded-full transition-colors relative"
             >
               <Bell className="w-5 h-5" />
               <span className="absolute top-2 right-2 w-2 h-2 bg-taniga-danger rounded-full border-2 border-white"></span>
+              <span className="absolute top-full mt-1 scale-0 opacity-0 transition-all rounded-md bg-gray-800 px-2.5 py-1.5 text-[10px] font-bold text-white group-hover:scale-100 group-hover:opacity-100 whitespace-nowrap shadow-lg z-50">Notifikasi</span>
             </button>
             
             {showNotifications && (
@@ -133,13 +143,14 @@ export default function TopNavbar() {
             )}
           </div>
           
-          <Link href="/cart" className="w-10 h-10 flex items-center justify-center text-gray-500 hover:text-taniga-emerald hover:bg-taniga-mint rounded-full transition-colors relative">
+          <Link href="/cart" className="group w-10 h-10 flex items-center justify-center text-gray-500 hover:text-taniga-emerald hover:bg-taniga-mint rounded-full transition-colors relative">
             <ShoppingCart className="w-5 h-5" />
             {cartCount > 0 && (
               <span className="absolute -top-1 -right-1 w-5 h-5 bg-taniga-emerald text-white text-[10px] font-bold rounded-full flex items-center justify-center border-2 border-white shadow-sm">
                 {cartCount}
               </span>
             )}
+            <span className="absolute top-full mt-1 scale-0 opacity-0 transition-all rounded-md bg-gray-800 px-2.5 py-1.5 text-[10px] font-bold text-white group-hover:scale-100 group-hover:opacity-100 whitespace-nowrap shadow-lg">Keranjang</span>
           </Link>
           <div className="w-px h-6 bg-gray-200 mx-2"></div>
           {user ? (

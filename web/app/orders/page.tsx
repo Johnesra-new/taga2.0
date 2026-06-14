@@ -6,12 +6,36 @@ import dynamic from "next/dynamic";
 import Image from "next/image";
 import TelemetryChart from "@/components/TelemetryChart";
 import { useState, useEffect } from "react";
+import { collection, query, where, onSnapshot } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { useAuthStore } from "@/store/authStore";
 
 const LocationPickerMap = dynamic(() => import("@/components/LocationPickerMap"), { ssr: false });
 
 export default function Orders() {
+  const { user } = useAuthStore();
   const [temperatureData, setTemperatureData] = useState<number[]>([18, 17, 19, 21, 20, 18, 16]);
   const [timeLabels, setTimeLabels] = useState<string[]>(["08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00"]);
+  const [orders, setOrders] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    if (user) {
+      const q = query(collection(db, "orders"), where("userId", "==", user.uid));
+      const unsubscribe = onSnapshot(q, (snapshot) => {
+        const fetchedOrders: any[] = [];
+        snapshot.forEach((doc) => {
+          fetchedOrders.push({ id: doc.id, ...doc.data() });
+        });
+        setOrders(fetchedOrders);
+        setIsLoading(false);
+      });
+      return () => unsubscribe();
+    } else {
+      setOrders([]);
+      setIsLoading(false);
+    }
+  }, [user]);
 
   // Simulasi real-time update telemetri
   useEffect(() => {
@@ -40,32 +64,47 @@ export default function Orders() {
     <ResponsiveLayout>
       <div className="bg-white/80 backdrop-blur-md sticky top-0 z-30 px-4 pt-6 pb-4 shadow-[0_2px_10px_-3px_rgba(0,0,0,0.05)] border-b border-gray-100 flex items-center justify-between">
         <h1 className="text-xl font-bold font-poppins text-gray-800">Pelacakan Pesanan</h1>
-        <div className="bg-orange-100 text-orange-600 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wide flex items-center gap-1.5">
-          <div className="w-1.5 h-1.5 bg-orange-500 rounded-full animate-pulse"></div>
-          Sedang Dikirim
-        </div>
+        {orders.length > 0 && (
+          <div className="bg-orange-100 text-orange-600 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wide flex items-center gap-1.5">
+            <div className="w-1.5 h-1.5 bg-orange-500 rounded-full animate-pulse"></div>
+            Sedang Dikirim
+          </div>
+        )}
       </div>
 
       <div className="p-4 md:p-8 space-y-6 bg-gray-50/50 min-h-screen pb-24">
         
-        {/* Order Info & B2B Chat */}
-        <div className="bg-white p-5 rounded-3xl shadow-sm border border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="text-xs text-gray-500 mb-1 flex items-center gap-2">
-              <span className="font-mono">#INV-2026-8890</span>
-              <span className="w-1 h-1 bg-gray-300 rounded-full"></span>
-              <span>Hari ini, 09:45 WIB</span>
-            </div>
-            <h2 className="text-lg font-bold text-gray-800 font-poppins">Gudang Koperasi Tani Makmur</h2>
-            <p className="text-sm text-gray-500 flex items-center gap-1.5 mt-1">
-              <Truck className="w-4 h-4" /> Pengiriman Reguler (Pick-up Truk Pendingin)
-            </p>
+        {isLoading ? (
+          <div className="flex justify-center items-center h-64">
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-taniga-emerald"></div>
           </div>
-          
-          <button className="w-full md:w-auto px-6 py-3 bg-taniga-pine text-white rounded-xl font-bold text-sm shadow-lg shadow-taniga-pine/20 hover:bg-green-900 transition-colors flex items-center justify-center gap-2">
-            <MessageCircle className="w-5 h-5" /> Chat Suplier
-          </button>
-        </div>
+        ) : orders.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-20 bg-white rounded-3xl border border-gray-100">
+            <Box className="w-16 h-16 text-gray-300 mb-4" />
+            <h2 className="text-xl font-bold text-gray-800 mb-2">Belum ada pesanan</h2>
+            <p className="text-gray-500 text-sm">Anda belum melakukan pesanan apapun.</p>
+          </div>
+        ) : (
+          orders.map((order, orderIndex) => (
+            <div key={order.id} className="space-y-6 mb-12">
+              {/* Order Info & B2B Chat */}
+              <div className="bg-white p-5 rounded-3xl shadow-sm border border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                  <div className="text-xs text-gray-500 mb-1 flex items-center gap-2">
+                    <span className="font-mono">#{order.id}</span>
+                    <span className="w-1 h-1 bg-gray-300 rounded-full"></span>
+                    <span>{new Date(order.createdAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+                  </div>
+                  <h2 className="text-lg font-bold text-gray-800 font-poppins">Gudang Koperasi Tani Makmur</h2>
+                  <p className="text-sm text-gray-500 flex items-center gap-1.5 mt-1">
+                    <Truck className="w-4 h-4" /> Pengiriman Reguler (Pick-up Truk Pendingin)
+                  </p>
+                </div>
+                
+                <button className="w-full md:w-auto px-6 py-3 bg-taniga-pine text-white rounded-xl font-bold text-sm shadow-lg shadow-taniga-pine/20 hover:bg-green-900 transition-colors flex items-center justify-center gap-2">
+                  <MessageCircle className="w-5 h-5" /> Chat Suplier
+                </button>
+              </div>
 
         {/* Live GPS Map */}
         <div className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
@@ -126,32 +165,30 @@ export default function Orders() {
           </div>
         </div>
 
-        {/* Rincian Produk */}
-        <div className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="p-4 border-b border-gray-50 flex items-center gap-2">
-            <div className="w-8 h-8 bg-purple-50 text-purple-500 rounded-full flex items-center justify-center">
-              <Box className="w-4 h-4" />
-            </div>
-            <h3 className="font-bold text-gray-800 text-sm">Isi Muatan (3 Item)</h3>
-          </div>
-          <div className="p-4 space-y-4">
-            {[
-              { name: "Pakcoy Hidroponik Segar Premium", qty: "50 kg", img: "https://images.unsplash.com/photo-1557844352-761f2565b576?auto=format&fit=crop&w=150&q=80" },
-              { name: "Tomat Ceri Manis Premium", qty: "20 kg", img: "https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&w=150&q=80" },
-              { name: "Pisang Cavendish Organik", qty: "30 sisir", img: "https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?auto=format&fit=crop&w=150&q=80" }
-            ].map((item, i) => (
-              <div key={i} className="flex gap-3">
-                <div className="w-12 h-12 rounded-xl border border-gray-100 overflow-hidden relative shrink-0">
-                  <Image src={item.img} alt={item.name} fill sizes="48px" className="object-cover" />
-                </div>
-                <div>
-                  <h4 className="font-semibold text-xs text-gray-800">{item.name}</h4>
-                  <p className="text-[10px] text-gray-500 mt-1">Jumlah: <span className="font-bold text-gray-700">{item.qty}</span></p>
-                </div>
+          <div className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
+            <div className="p-4 border-b border-gray-50 flex items-center gap-2">
+              <div className="w-8 h-8 bg-purple-50 text-purple-500 rounded-full flex items-center justify-center">
+                <Box className="w-4 h-4" />
               </div>
-            ))}
+              <h3 className="font-bold text-gray-800 text-sm">Isi Muatan ({order.items?.length || 0} Item)</h3>
+            </div>
+            <div className="p-4 space-y-4">
+              {order.items?.map((item: any, i: number) => (
+                <div key={i} className="flex gap-3">
+                  <div className="w-12 h-12 rounded-xl border border-gray-100 overflow-hidden relative shrink-0">
+                    <Image src={item.image || "https://images.unsplash.com/photo-1557844352-761f2565b576?auto=format&fit=crop&w=150&q=80"} alt={item.name} fill sizes="48px" className="object-cover" />
+                  </div>
+                  <div>
+                    <h4 className="font-semibold text-xs text-gray-800">{item.name}</h4>
+                    <p className="text-[10px] text-gray-500 mt-1">Jumlah: <span className="font-bold text-gray-700">{item.qty || 1} {item.unit || "kg"}</span></p>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
+            </div>
+          ))
+        )}
 
       </div>
     </ResponsiveLayout>
