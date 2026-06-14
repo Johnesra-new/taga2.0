@@ -4,10 +4,11 @@ import ResponsiveLayout from "@/components/ResponsiveLayout";
 import { Star, MessageCircle, Plus } from "lucide-react";
 import Image from "next/image";
 import { useState, useEffect } from "react";
-import { collection, doc, setDoc, query, where, onSnapshot } from "firebase/firestore";
+import { collection, doc, setDoc, query, where, onSnapshot, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuthStore } from "@/store/authStore";
 import { useToast } from "@/components/ToastProvider";
+import { getOrCreateChat } from "@/lib/chat";
 
 export default function StoreProfilePage({ params }: { params: { id: string } }) {
   const { user } = useAuthStore();
@@ -15,8 +16,16 @@ export default function StoreProfilePage({ params }: { params: { id: string } })
   const [products, setProducts] = useState<any[]>([]);
   const [storeData, setStoreData] = useState<any>(null);
   const [activeTab, setActiveTab] = useState("Halaman Utama");
+  const [isFavorite, setIsFavorite] = useState(false);
 
   useEffect(() => {
+    if (user && params.id) {
+      const checkFav = async () => {
+        const favDoc = await getDocs(query(collection(db, `users/${user.uid}/favorites`), where("supplierId", "==", params.id)));
+        setIsFavorite(!favDoc.empty);
+      };
+      checkFav();
+    }
     // Realtime listener untuk produk toko ini
     const q = query(collection(db, "products"), where("supplierId", "==", params.id));
     const unsubscribeProducts = onSnapshot(q, (snapshot) => {
@@ -67,6 +76,20 @@ export default function StoreProfilePage({ params }: { params: { id: string } })
     }
   };
 
+  const handleChatClick = async () => {
+    if (!user) {
+      showToast("Silakan login untuk chat.", "error");
+      return;
+    }
+    try {
+      const storeName = storeData?.displayName || storeData?.supplierName || storeData?.name || "Koperasi Makmur";
+      const chatId = await getOrCreateChat(user.uid, params.id, storeName, user.displayName || "Pembeli");
+      router.push(`/messages/${chatId}`);
+    } catch (err) {
+      showToast("Gagal memulai chat", "error");
+    }
+  };
+
   return (
     <ResponsiveLayout>
       <div className="bg-gray-50 min-h-screen pb-12">
@@ -100,10 +123,13 @@ export default function StoreProfilePage({ params }: { params: { id: string } })
                   <h1 className="text-lg font-bold text-white mb-1">{storeData?.displayName || storeData?.supplierName || storeData?.name || "Koperasi Makmur"}</h1>
                   <p className="text-xs text-white/80 mb-3">Aktif {storeData?.lastActive || "5 jam lalu"}</p>
                   <div className="flex gap-2">
-                    <button className="flex items-center gap-1.5 px-4 py-1.5 border border-white/40 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-lg transition-colors backdrop-blur-sm">
-                      <Plus className="w-3.5 h-3.5" /> Ikuti
+                    <button onClick={toggleFavorite} className="flex items-center gap-1.5 px-4 py-1.5 border border-white/40 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-lg transition-colors backdrop-blur-sm">
+                      <Plus className="w-3.5 h-3.5" /> {isFavorite ? "Mengikuti" : "Ikuti"}
                     </button>
-                    <button className="flex items-center gap-1.5 px-4 py-1.5 border border-white/40 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-lg transition-colors backdrop-blur-sm">
+                    <button 
+                      onClick={handleChatClick}
+                      className="flex items-center gap-1.5 px-4 py-1.5 border border-white/40 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-lg transition-colors backdrop-blur-sm"
+                    >
                       <MessageCircle className="w-3.5 h-3.5" /> Chat
                     </button>
                   </div>

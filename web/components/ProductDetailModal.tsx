@@ -6,8 +6,9 @@ import { useAuthStore } from "@/store/authStore";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import { useToast } from "@/components/ToastProvider";
-import { doc, setDoc, deleteDoc, getDoc, collection, getDocs, limit, query } from "firebase/firestore";
+import { doc, setDoc, deleteDoc, getDoc, collection, getDocs, limit, query, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { getOrCreateChat } from "@/lib/chat";
 
 interface Product {
   id: number | string;
@@ -38,6 +39,7 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
   const [isProcessing, setIsProcessing] = useState(false);
   const [isFavorite, setIsFavorite] = useState(false);
   const [recommendations, setRecommendations] = useState<Product[]>([]);
+  const [storeData, setStoreData] = useState<any>(null);
 
   useEffect(() => {
     if (user && product?.supplierId && isOpen) {
@@ -48,6 +50,18 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
       checkFavorite();
     }
   }, [user, product, isOpen]);
+
+  // Realtime store stats
+  useEffect(() => {
+    if (isOpen && product?.supplierId) {
+      const unsubscribe = onSnapshot(doc(db, "users", product.supplierId), (docSnap) => {
+        if (docSnap.exists()) {
+          setStoreData(docSnap.data());
+        }
+      });
+      return () => unsubscribe();
+    }
+  }, [isOpen, product]);
 
   // Fetch recommendations
   useEffect(() => {
@@ -118,6 +132,22 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
       } finally {
         setIsProcessing(false);
       }
+    }
+  };
+
+  const handleChatClick = async () => {
+    if (!user) {
+      showToast("Silakan login untuk chat.", "error");
+      return;
+    }
+    try {
+      const supplierId = product.supplierId || '123';
+      const storeName = product.supplierName || "Koperasi Makmur";
+      const chatId = await getOrCreateChat(user.uid, supplierId, storeName, user.displayName || "Pembeli");
+      onClose();
+      router.push(`/messages/${chatId}`);
+    } catch (err) {
+      showToast("Gagal memulai chat", "error");
     }
   };
 
@@ -317,7 +347,10 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
                 <h3 className="font-bold text-gray-800 text-base">{product.supplierName || "Gallery Rajutku"}</h3>
                 <p className="text-xs text-gray-500 mt-1">Aktif 5 Jam Lalu</p>
                 <div className="flex gap-2 mt-3">
-                  <button className="flex items-center gap-1.5 px-3 py-1.5 border border-taniga-emerald bg-taniga-mint text-taniga-pine text-xs font-bold rounded-md hover:bg-taniga-emerald hover:text-white transition-colors">
+                  <button 
+                    onClick={handleChatClick}
+                    className="flex items-center gap-1.5 px-3 py-1.5 border border-taniga-emerald bg-taniga-mint text-taniga-pine text-xs font-bold rounded-md hover:bg-taniga-emerald hover:text-white transition-colors"
+                  >
                     <MessageCircle className="w-3.5 h-3.5" /> Chat Sekarang
                   </button>
                   <button 
@@ -336,63 +369,48 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
             {/* Right: Store Stats */}
             <div className="flex-1 grid grid-cols-2 lg:grid-cols-3 gap-y-4 gap-x-6 w-full text-sm">
               {(() => {
-                // Mock stats if not available
-                const stats = (product as any).supplierStats || {
-                  ratingCount: 34300,
-                  chatPerformance: 66,
-                  joined: "25 bulan lalu",
-                  productsCount: 26,
-                  responseTime: "hitungan jam",
-                  followersCount: 4900,
-                  favoritesCount: 0 // Misal 0 berarti tidak ditampilkan
+                const stats = {
+                  ratingCount: storeData?.ratingCount || 0,
+                  chatPerformance: storeData?.chatPerformance || 0,
+                  joined: storeData?.joined || "Baru",
+                  productsCount: storeData?.productsCount || 0,
+                  responseTime: storeData?.responseTime || "-",
+                  followersCount: storeData?.followersCount || 0,
+                  favoritesCount: storeData?.favoritesCount || 0
                 };
                 
                 const formatNum = (num: number) => num > 1000 ? (num/1000).toFixed(1).replace('.0', '') + 'RB' : num;
 
                 return (
                   <>
-                    {stats.ratingCount > 0 && (
-                      <div className="flex justify-between items-center gap-2">
-                        <span className="text-gray-500">Penilaian</span>
-                        <span className="font-bold text-taniga-emerald">{formatNum(stats.ratingCount)}</span>
-                      </div>
-                    )}
-                    {stats.chatPerformance > 0 && (
-                      <div className="flex justify-between items-center gap-2">
-                        <span className="text-gray-500">Persentase Chat Dibalas</span>
-                        <span className="font-bold text-taniga-emerald">{stats.chatPerformance}%</span>
-                      </div>
-                    )}
-                    {stats.joined && (
-                      <div className="flex justify-between items-center gap-2">
-                        <span className="text-gray-500">Bergabung</span>
-                        <span className="font-bold text-taniga-emerald">{stats.joined}</span>
-                      </div>
-                    )}
-                    {stats.productsCount > 0 && (
-                      <div className="flex justify-between items-center gap-2">
-                        <span className="text-gray-500">Produk</span>
-                        <span className="font-bold text-taniga-emerald">{formatNum(stats.productsCount)}</span>
-                      </div>
-                    )}
-                    {stats.responseTime && (
-                      <div className="flex justify-between items-center gap-2">
-                        <span className="text-gray-500">Waktu Chat Dibalas</span>
-                        <span className="font-bold text-taniga-emerald">{stats.responseTime}</span>
-                      </div>
-                    )}
-                    {stats.followersCount > 0 && (
-                      <div className="flex justify-between items-center gap-2">
-                        <span className="text-gray-500">Pengikut</span>
-                        <span className="font-bold text-taniga-emerald">{formatNum(stats.followersCount)}</span>
-                      </div>
-                    )}
-                    {stats.favoritesCount > 0 && (
-                      <div className="flex justify-between items-center gap-2">
-                        <span className="text-gray-500">Favorit</span>
-                        <span className="font-bold text-taniga-emerald">{formatNum(stats.favoritesCount)}</span>
-                      </div>
-                    )}
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="text-gray-500">Penilaian</span>
+                      <span className="font-bold text-taniga-emerald">{formatNum(stats.ratingCount)}</span>
+                    </div>
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="text-gray-500">Persentase Chat Dibalas</span>
+                      <span className="font-bold text-taniga-emerald">{stats.chatPerformance}%</span>
+                    </div>
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="text-gray-500">Bergabung</span>
+                      <span className="font-bold text-taniga-emerald">{stats.joined}</span>
+                    </div>
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="text-gray-500">Produk</span>
+                      <span className="font-bold text-taniga-emerald">{formatNum(stats.productsCount)}</span>
+                    </div>
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="text-gray-500">Waktu Chat Dibalas</span>
+                      <span className="font-bold text-taniga-emerald">{stats.responseTime}</span>
+                    </div>
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="text-gray-500">Pengikut</span>
+                      <span className="font-bold text-taniga-emerald">{formatNum(stats.followersCount)}</span>
+                    </div>
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="text-gray-500">Favorit</span>
+                      <span className="font-bold text-taniga-emerald">{formatNum(stats.favoritesCount)}</span>
+                    </div>
                   </>
                 );
               })()}
