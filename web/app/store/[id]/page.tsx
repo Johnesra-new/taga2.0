@@ -88,14 +88,16 @@ export default function StoreProfilePage({ params }: { params: { id: string } })
                 
                 <div className="relative z-10">
                   <div className="w-20 h-20 bg-white rounded-full flex items-center justify-center border-2 border-white overflow-hidden shrink-0 shadow-sm">
-                    <span className="text-2xl font-bold text-taniga-pine">G</span>
+                    <span className="text-2xl font-bold text-taniga-pine">
+                      {(storeData?.displayName || storeData?.supplierName || storeData?.name || "Koperasi Makmur").charAt(0).toUpperCase()}
+                    </span>
                   </div>
                   <div className="absolute -bottom-2 -left-1 bg-taniga-emerald text-white text-[10px] font-bold px-2 py-0.5 rounded-sm">
                     Star+
                   </div>
                 </div>
                 <div className="z-10">
-                  <h1 className="text-lg font-bold text-white mb-1">{storeData?.displayName || storeData?.supplierName || storeData?.name || "Gallery Rajutku"}</h1>
+                  <h1 className="text-lg font-bold text-white mb-1">{storeData?.displayName || storeData?.supplierName || storeData?.name || "Koperasi Makmur"}</h1>
                   <p className="text-xs text-white/80 mb-3">Aktif {storeData?.lastActive || "5 jam lalu"}</p>
                   <div className="flex gap-2">
                     <button className="flex items-center gap-1.5 px-4 py-1.5 border border-white/40 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-lg transition-colors backdrop-blur-sm">
@@ -168,15 +170,20 @@ export default function StoreProfilePage({ params }: { params: { id: string } })
 
             {/* Tabs Navigation */}
             <div className="flex overflow-x-auto hide-scrollbar border-t border-gray-100 bg-white">
-              {['Halaman Utama', 'Semua Produk', 'Sayuran', 'Buah-buahan', 'Biji-bijian', 'Daging'].map((tab) => (
-                <button 
-                  key={tab}
-                  onClick={() => setActiveTab(tab)}
-                  className={`px-6 py-4 whitespace-nowrap text-sm font-bold border-b-2 transition-colors ${activeTab === tab ? 'text-taniga-emerald border-taniga-emerald' : 'text-gray-600 border-transparent hover:text-taniga-emerald'}`}
-                >
-                  {tab}
-                </button>
-              ))}
+              {(() => {
+                const uniqueCategories = Array.from(new Set(products.map(p => p.category).filter(Boolean)));
+                const tabs = ['Halaman Utama', 'Semua Produk', ...uniqueCategories];
+                
+                return tabs.map((tab) => (
+                  <button 
+                    key={tab}
+                    onClick={() => setActiveTab(tab)}
+                    className={`px-6 py-4 whitespace-nowrap text-sm font-bold border-b-2 transition-colors ${activeTab === tab ? 'text-taniga-emerald border-taniga-emerald' : 'text-gray-600 border-transparent hover:text-taniga-emerald'}`}
+                  >
+                    {tab}
+                  </button>
+                ));
+              })()}
             </div>
           </div>
 
