@@ -4,7 +4,7 @@ import ResponsiveLayout from "@/components/ResponsiveLayout";
 import { Star, MessageCircle, Plus } from "lucide-react";
 import Image from "next/image";
 import { useState, useEffect } from "react";
-import { collection, getDocs, doc, setDoc } from "firebase/firestore";
+import { collection, doc, setDoc, query, where, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuthStore } from "@/store/authStore";
 import { useToast } from "@/components/ToastProvider";
@@ -13,25 +13,40 @@ export default function StoreProfilePage({ params }: { params: { id: string } })
   const { user } = useAuthStore();
   const { showToast } = useToast();
   const [products, setProducts] = useState<any[]>([]);
+  const [storeData, setStoreData] = useState<any>(null);
   const [activeTab, setActiveTab] = useState("Halaman Utama");
 
   useEffect(() => {
-    const fetchProducts = async () => {
-      try {
-        const querySnapshot = await getDocs(collection(db, "products"));
-        if (!querySnapshot.empty) {
-          const fetchedProducts = querySnapshot.docs.map(doc => ({
-            id: doc.id,
-            ...doc.data()
-          }));
-          setProducts(fetchedProducts as any);
-        }
-      } catch (error) {
-        console.error("Gagal mengambil produk:", error);
+    // Realtime listener untuk produk toko ini
+    const q = query(collection(db, "products"), where("supplierId", "==", params.id));
+    const unsubscribeProducts = onSnapshot(q, (snapshot) => {
+      const fetchedProducts = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      }));
+      setProducts(fetchedProducts);
+    }, (error) => {
+      console.error("Gagal mengambil produk:", error);
+    });
+
+    // Realtime listener untuk data toko/user
+    const unsubscribeStore = onSnapshot(doc(db, "users", params.id), (docSnap) => {
+      if (docSnap.exists()) {
+        setStoreData(docSnap.data());
       }
+    }, (error) => {
+      console.error("Gagal mengambil data toko:", error);
+    });
+
+    return () => {
+      unsubscribeProducts();
+      unsubscribeStore();
     };
-    fetchProducts();
-  }, []);
+  }, [params.id]);
+
+  const filteredProducts = activeTab === "Halaman Utama" || activeTab === "Semua Produk" 
+    ? products 
+    : products.filter((p) => p.category?.toLowerCase() === activeTab.toLowerCase());
 
   const handleUpdateCart = async (e: React.MouseEvent, product: any) => {
     e.stopPropagation();
@@ -80,8 +95,8 @@ export default function StoreProfilePage({ params }: { params: { id: string } })
                   </div>
                 </div>
                 <div className="z-10">
-                  <h1 className="text-lg font-bold text-white mb-1">Gallery Rajutku</h1>
-                  <p className="text-xs text-white/80 mb-3">Aktif 5 jam lalu</p>
+                  <h1 className="text-lg font-bold text-white mb-1">{storeData?.displayName || storeData?.supplierName || storeData?.name || "Gallery Rajutku"}</h1>
+                  <p className="text-xs text-white/80 mb-3">Aktif {storeData?.lastActive || "5 jam lalu"}</p>
                   <div className="flex gap-2">
                     <button className="flex items-center gap-1.5 px-4 py-1.5 border border-white/40 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-lg transition-colors backdrop-blur-sm">
                       <Plus className="w-3.5 h-3.5" /> Ikuti
@@ -97,62 +112,54 @@ export default function StoreProfilePage({ params }: { params: { id: string } })
               <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-y-4 gap-x-8 text-sm">
                 {(() => {
                   const stats = {
-                    productsCount: products.length || 26,
-                    followersCount: 4900,
-                    followingCount: 3,
-                    rating: 4.5,
-                    ratingCount: 34300,
-                    chatPerformance: 87,
-                    joined: "25 Bulan Lalu",
-                    favoritesCount: 0 // Misal 0, tidak ditampilkan
+                    productsCount: products.length || 0,
+                    followersCount: storeData?.followersCount || 0,
+                    followingCount: storeData?.followingCount || 0,
+                    rating: storeData?.rating || 0,
+                    ratingCount: storeData?.ratingCount || 0,
+                    chatPerformance: storeData?.chatPerformance || 0,
+                    joined: storeData?.joined || "Baru",
+                    favoritesCount: storeData?.favoritesCount || 0 
                   };
 
                   const formatNum = (num: number) => num > 1000 ? (num/1000).toFixed(1).replace('.0', '') + 'RB' : num;
 
                   return (
                     <>
-                      {stats.productsCount > 0 && (
-                        <div className="flex items-center gap-2">
-                          <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 002-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg> Produk:</span>
-                          <span className="font-bold text-taniga-emerald">{formatNum(stats.productsCount)}</span>
-                        </div>
-                      )}
-                      {stats.followersCount > 0 && (
-                        <div className="flex items-center gap-2">
-                          <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg> Pengikut:</span>
-                          <span className="font-bold text-taniga-emerald">{formatNum(stats.followersCount)}</span>
-                        </div>
-                      )}
-                      {stats.followingCount > 0 && (
-                        <div className="flex items-center gap-2">
-                          <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg> Mengikuti:</span>
-                          <span className="font-bold text-taniga-emerald">{formatNum(stats.followingCount)}</span>
-                        </div>
-                      )}
-                      {stats.ratingCount > 0 && (
-                        <div className="flex items-center gap-2">
-                          <span className="text-gray-500 w-28 flex items-center gap-2"><Star className="w-4 h-4" /> Penilaian:</span>
-                          <span className="font-bold text-taniga-emerald">{stats.rating} ({formatNum(stats.ratingCount)} Penilaian)</span>
-                        </div>
-                      )}
-                      {stats.chatPerformance > 0 && (
-                        <div className="flex items-center gap-2">
-                          <span className="text-gray-500 w-28 flex items-center gap-2"><MessageCircle className="w-4 h-4" /> Performa Chat:</span>
-                          <span className="font-bold text-taniga-emerald">{stats.chatPerformance}% (Hitungan Jam)</span>
-                        </div>
-                      )}
-                      {stats.joined && (
-                        <div className="flex items-center gap-2">
-                          <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg> Bergabung:</span>
-                          <span className="font-bold text-taniga-emerald">{stats.joined}</span>
-                        </div>
-                      )}
-                      {stats.favoritesCount > 0 && (
-                        <div className="flex items-center gap-2">
-                          <span className="text-gray-500 w-28 flex items-center gap-2"><Star className="w-4 h-4" /> Favorit:</span>
-                          <span className="font-bold text-taniga-emerald">{formatNum(stats.favoritesCount)}</span>
-                        </div>
-                      )}
+                      <div className="flex items-center gap-2">
+                        <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 002-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg> Produk:</span>
+                        <span className="font-bold text-taniga-emerald">{formatNum(stats.productsCount)}</span>
+                      </div>
+                      
+                      <div className="flex items-center gap-2">
+                        <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg> Pengikut:</span>
+                        <span className="font-bold text-taniga-emerald">{formatNum(stats.followersCount)}</span>
+                      </div>
+                      
+                      <div className="flex items-center gap-2">
+                        <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg> Mengikuti:</span>
+                        <span className="font-bold text-taniga-emerald">{formatNum(stats.followingCount)}</span>
+                      </div>
+                      
+                      <div className="flex items-center gap-2">
+                        <span className="text-gray-500 w-28 flex items-center gap-2"><Star className="w-4 h-4" /> Penilaian:</span>
+                        <span className="font-bold text-taniga-emerald">{stats.rating} ({formatNum(stats.ratingCount)} Penilaian)</span>
+                      </div>
+                      
+                      <div className="flex items-center gap-2">
+                        <span className="text-gray-500 w-28 flex items-center gap-2"><MessageCircle className="w-4 h-4" /> Performa Chat:</span>
+                        <span className="font-bold text-taniga-emerald">{stats.chatPerformance}%</span>
+                      </div>
+                      
+                      <div className="flex items-center gap-2">
+                        <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg> Bergabung:</span>
+                        <span className="font-bold text-taniga-emerald">{stats.joined}</span>
+                      </div>
+                      
+                      <div className="flex items-center gap-2">
+                        <span className="text-gray-500 w-28 flex items-center gap-2"><Star className="w-4 h-4" /> Favorit:</span>
+                        <span className="font-bold text-taniga-emerald">{formatNum(stats.favoritesCount)}</span>
+                      </div>
                     </>
                   );
                 })()}
@@ -178,7 +185,7 @@ export default function StoreProfilePage({ params }: { params: { id: string } })
             <h2 className="text-lg font-bold text-gray-800 mb-4 uppercase tracking-wide">PILIHAN PRODUK</h2>
             
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-              {products.map((product) => (
+              {filteredProducts.map((product) => (
                 <div 
                   key={product.id} 
                   className="bg-white border border-gray-100 rounded-xl p-3 shadow-sm hover:shadow-md hover:-translate-y-1 transition-all duration-300 relative group flex flex-col cursor-pointer"
@@ -212,6 +219,16 @@ export default function StoreProfilePage({ params }: { params: { id: string } })
                   </div>
                 </div>
               ))}
+              
+              {filteredProducts.length === 0 && (
+                <div className="col-span-full py-10 flex flex-col items-center justify-center text-center">
+                  <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mb-3">
+                    <Star className="w-6 h-6 text-gray-300" />
+                  </div>
+                  <h4 className="font-bold text-gray-800">Tidak ada produk</h4>
+                  <p className="text-sm text-gray-500">Kategori ini belum memiliki produk.</p>
+                </div>
+              )}
             </div>
           </div>
           
