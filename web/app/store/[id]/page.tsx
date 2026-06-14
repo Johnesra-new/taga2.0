@@ -95,36 +95,73 @@ export default function StoreProfilePage({ params }: { params: { id: string } })
 
               {/* Right: Store Stats */}
               <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-y-4 gap-x-8 text-sm">
-                <div className="flex items-center gap-2">
-                  <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 002-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg> Produk:</span>
-                  <span className="font-bold text-taniga-emerald">26</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg> Pengikut:</span>
-                  <span className="font-bold text-taniga-emerald">4,9RB</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg> Mengikuti:</span>
-                  <span className="font-bold text-taniga-emerald">3</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-gray-500 w-28 flex items-center gap-2"><Star className="w-4 h-4" /> Penilaian:</span>
-                  <span className="font-bold text-taniga-emerald">4.5 (34,3RB Penilaian)</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-gray-500 w-28 flex items-center gap-2"><MessageCircle className="w-4 h-4" /> Performa Chat:</span>
-                  <span className="font-bold text-taniga-emerald">87% (Hitungan Jam)</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg> Bergabung:</span>
-                  <span className="font-bold text-taniga-emerald">25 Bulan Lalu</span>
-                </div>
+                {(() => {
+                  const stats = {
+                    productsCount: products.length || 26,
+                    followersCount: 4900,
+                    followingCount: 3,
+                    rating: 4.5,
+                    ratingCount: 34300,
+                    chatPerformance: 87,
+                    joined: "25 Bulan Lalu",
+                    favoritesCount: 0 // Misal 0, tidak ditampilkan
+                  };
+
+                  const formatNum = (num: number) => num > 1000 ? (num/1000).toFixed(1).replace('.0', '') + 'RB' : num;
+
+                  return (
+                    <>
+                      {stats.productsCount > 0 && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 002-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg> Produk:</span>
+                          <span className="font-bold text-taniga-emerald">{formatNum(stats.productsCount)}</span>
+                        </div>
+                      )}
+                      {stats.followersCount > 0 && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg> Pengikut:</span>
+                          <span className="font-bold text-taniga-emerald">{formatNum(stats.followersCount)}</span>
+                        </div>
+                      )}
+                      {stats.followingCount > 0 && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg> Mengikuti:</span>
+                          <span className="font-bold text-taniga-emerald">{formatNum(stats.followingCount)}</span>
+                        </div>
+                      )}
+                      {stats.ratingCount > 0 && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-gray-500 w-28 flex items-center gap-2"><Star className="w-4 h-4" /> Penilaian:</span>
+                          <span className="font-bold text-taniga-emerald">{stats.rating} ({formatNum(stats.ratingCount)} Penilaian)</span>
+                        </div>
+                      )}
+                      {stats.chatPerformance > 0 && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-gray-500 w-28 flex items-center gap-2"><MessageCircle className="w-4 h-4" /> Performa Chat:</span>
+                          <span className="font-bold text-taniga-emerald">{stats.chatPerformance}% (Hitungan Jam)</span>
+                        </div>
+                      )}
+                      {stats.joined && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg> Bergabung:</span>
+                          <span className="font-bold text-taniga-emerald">{stats.joined}</span>
+                        </div>
+                      )}
+                      {stats.favoritesCount > 0 && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-gray-500 w-28 flex items-center gap-2"><Star className="w-4 h-4" /> Favorit:</span>
+                          <span className="font-bold text-taniga-emerald">{formatNum(stats.favoritesCount)}</span>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             </div>
 
             {/* Tabs Navigation */}
             <div className="flex overflow-x-auto hide-scrollbar border-t border-gray-100 bg-white">
-              {['Halaman Utama', 'Semua Produk', 'Kemeja & Blouse', 'Sweater & Cardigan', 'Dress Menyusui'].map((tab) => (
+              {['Halaman Utama', 'Semua Produk', 'Sayuran', 'Buah-buahan', 'Biji-bijian', 'Daging'].map((tab) => (
                 <button 
                   key={tab}
                   onClick={() => setActiveTab(tab)}

@@ -27,9 +27,10 @@ interface ProductDetailModalProps {
   product: Product | null;
   isOpen: boolean;
   onClose: () => void;
+  onSelectProduct?: (product: Product) => void;
 }
 
-export default function ProductDetailModal({ product, isOpen, onClose }: ProductDetailModalProps) {
+export default function ProductDetailModal({ product, isOpen, onClose, onSelectProduct }: ProductDetailModalProps) {
   const { user } = useAuthStore();
   const router = useRouter();
   const { showToast } = useToast();
@@ -334,30 +335,67 @@ export default function ProductDetailModal({ product, isOpen, onClose }: Product
 
             {/* Right: Store Stats */}
             <div className="flex-1 grid grid-cols-2 lg:grid-cols-3 gap-y-4 gap-x-6 w-full text-sm">
-              <div className="flex justify-between items-center gap-2">
-                <span className="text-gray-500">Penilaian</span>
-                <span className="font-bold text-taniga-emerald">34,3RB</span>
-              </div>
-              <div className="flex justify-between items-center gap-2">
-                <span className="text-gray-500">Persentase Chat Dibalas</span>
-                <span className="font-bold text-taniga-emerald">66%</span>
-              </div>
-              <div className="flex justify-between items-center gap-2">
-                <span className="text-gray-500">Bergabung</span>
-                <span className="font-bold text-taniga-emerald">25 bulan lalu</span>
-              </div>
-              <div className="flex justify-between items-center gap-2">
-                <span className="text-gray-500">Produk</span>
-                <span className="font-bold text-taniga-emerald">26</span>
-              </div>
-              <div className="flex justify-between items-center gap-2">
-                <span className="text-gray-500">Waktu Chat Dibalas</span>
-                <span className="font-bold text-taniga-emerald">hitungan jam</span>
-              </div>
-              <div className="flex justify-between items-center gap-2">
-                <span className="text-gray-500">Pengikut</span>
-                <span className="font-bold text-taniga-emerald">4,9RB</span>
-              </div>
+              {(() => {
+                // Mock stats if not available
+                const stats = (product as any).supplierStats || {
+                  ratingCount: 34300,
+                  chatPerformance: 66,
+                  joined: "25 bulan lalu",
+                  productsCount: 26,
+                  responseTime: "hitungan jam",
+                  followersCount: 4900,
+                  favoritesCount: 0 // Misal 0 berarti tidak ditampilkan
+                };
+                
+                const formatNum = (num: number) => num > 1000 ? (num/1000).toFixed(1).replace('.0', '') + 'RB' : num;
+
+                return (
+                  <>
+                    {stats.ratingCount > 0 && (
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-gray-500">Penilaian</span>
+                        <span className="font-bold text-taniga-emerald">{formatNum(stats.ratingCount)}</span>
+                      </div>
+                    )}
+                    {stats.chatPerformance > 0 && (
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-gray-500">Persentase Chat Dibalas</span>
+                        <span className="font-bold text-taniga-emerald">{stats.chatPerformance}%</span>
+                      </div>
+                    )}
+                    {stats.joined && (
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-gray-500">Bergabung</span>
+                        <span className="font-bold text-taniga-emerald">{stats.joined}</span>
+                      </div>
+                    )}
+                    {stats.productsCount > 0 && (
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-gray-500">Produk</span>
+                        <span className="font-bold text-taniga-emerald">{formatNum(stats.productsCount)}</span>
+                      </div>
+                    )}
+                    {stats.responseTime && (
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-gray-500">Waktu Chat Dibalas</span>
+                        <span className="font-bold text-taniga-emerald">{stats.responseTime}</span>
+                      </div>
+                    )}
+                    {stats.followersCount > 0 && (
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-gray-500">Pengikut</span>
+                        <span className="font-bold text-taniga-emerald">{formatNum(stats.followersCount)}</span>
+                      </div>
+                    )}
+                    {stats.favoritesCount > 0 && (
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-gray-500">Favorit</span>
+                        <span className="font-bold text-taniga-emerald">{formatNum(stats.favoritesCount)}</span>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
 
@@ -400,7 +438,7 @@ export default function ProductDetailModal({ product, isOpen, onClose }: Product
               
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 {recommendations.map((rec) => (
-                  <div key={rec.id} className="bg-white rounded-xl border border-gray-100 overflow-hidden hover:shadow-lg transition-shadow cursor-pointer group" onClick={() => {/* Normally navigate to product, but we are inside modal so maybe set Product? */}}>
+                  <div key={rec.id} className="bg-white rounded-xl border border-gray-100 overflow-hidden hover:shadow-lg transition-shadow cursor-pointer group" onClick={() => { if (onSelectProduct) onSelectProduct(rec); }}>
                     <div className="w-full aspect-square bg-gray-50 relative overflow-hidden">
                       <Image src={rec.image} alt={rec.name} fill sizes="200px" className="object-cover group-hover:scale-105 transition-transform duration-500" />
                       {rec.discount && (

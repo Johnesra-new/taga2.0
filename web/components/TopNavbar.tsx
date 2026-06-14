@@ -48,7 +48,7 @@ export default function TopNavbar() {
         
         {/* Logo & Branding */}
         <Link href="/" className="flex items-center gap-2 group shrink-0">
-          <div className="w-10 h-10 bg-taniga-pine text-white rounded-xl flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
+          <div className="w-10 h-10 bg-taniga-emerald text-white rounded-xl flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
             <Leaf className="w-6 h-6" />
           </div>
           <div>
@@ -68,7 +68,7 @@ export default function TopNavbar() {
           />
           <Search className="w-5 h-5 text-gray-400 absolute left-4 top-3.5 group-focus-within:text-taniga-emerald transition-colors" />
           <div className="absolute right-2 top-2">
-            <button onClick={handleSearchClick} className="bg-taniga-pine text-white text-xs font-bold px-4 py-1.5 rounded-full hover:bg-taniga-emerald transition-colors shadow-sm">
+            <button onClick={handleSearchClick} className="bg-taniga-emerald text-white text-xs font-bold px-4 py-1.5 rounded-full hover:bg-taniga-pine transition-colors shadow-sm">
               Cari
             </button>
           </div>

@@ -363,7 +363,8 @@ export default function Home() {
       <ProductDetailModal 
         product={selectedProduct} 
         isOpen={!!selectedProduct} 
-        onClose={() => setSelectedProduct(null)} 
+        onClose={() => setSelectedProduct(null)}
+        onSelectProduct={(product) => setSelectedProduct(product)}
       />
     </ResponsiveLayout>
   );
