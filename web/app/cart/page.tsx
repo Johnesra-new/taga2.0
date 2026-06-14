@@ -268,7 +268,8 @@ export default function Cart() {
             
             {cartItems.length > 0 ? (
               <div className="space-y-4">
-                {Object.entries(groupedItems).map(([storeName, storeItems]) => {
+                {Object.entries(groupedItems).map(([storeName, value]) => {
+                  const storeItems = value as any[];
                   const isAllSelected = storeItems.length > 0 && storeItems.every((i: any) => selectedItems.has(i.id));
 
                   return (

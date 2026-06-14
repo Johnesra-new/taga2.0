@@ -85,7 +85,7 @@ export default function Orders() {
             <p className="text-gray-500 text-sm">Anda belum melakukan pesanan apapun.</p>
           </div>
         ) : (
-          orders.map((order, orderIndex) => (
+          orders.map((order) => (
             <div key={order.id} className="space-y-6 mb-12">
               {/* Order Info & B2B Chat */}
               <div className="bg-white p-5 rounded-3xl shadow-sm border border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
