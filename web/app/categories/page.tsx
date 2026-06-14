@@ -3,14 +3,15 @@
 import ResponsiveLayout from "@/components/ResponsiveLayout";
 import { Search, ShoppingCart, Star } from "lucide-react";
 import Image from "next/image";
-
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
+
 import { collection, getDocs, setDoc, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import ProductDetailModal from "@/components/ProductDetailModal";
 import { useAuthStore } from "@/store/authStore";
 import { useRouter } from "next/navigation";
+import { useToast } from "@/components/ToastProvider";
 
 const DUMMY_CATEGORIES = [
   { name: "Semua", icon: "📦" },
@@ -31,6 +32,7 @@ function CategoriesContent() {
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
   const { user } = useAuthStore();
   const router = useRouter();
+  const { showToast } = useToast();
 
   const handleUpdateCart = async (e: React.MouseEvent, product: any) => {
     e.stopPropagation();
@@ -45,9 +47,10 @@ function CategoriesContent() {
         qty: 1,
         addedAt: new Date().toISOString()
       }, { merge: true });
-      alert("Produk berhasil ditambahkan ke keranjang!");
+      showToast("Produk berhasil ditambahkan ke keranjang!", "success");
     } catch (error) {
       console.error("Gagal menambahkan ke keranjang:", error);
+      showToast("Gagal menambahkan ke keranjang", "error");
     }
   };
 

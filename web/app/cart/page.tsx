@@ -9,6 +9,7 @@ import dynamic from "next/dynamic";
 import { doc, getDoc, setDoc, collection, onSnapshot, deleteDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import Image from "next/image";
+import { useToast } from "@/components/ToastProvider";
 
 const LocationPickerMap = dynamic(() => import("@/components/LocationPickerMap"), { ssr: false });
 import ProductDetailModal from "@/components/ProductDetailModal";
@@ -16,6 +17,7 @@ import ProductDetailModal from "@/components/ProductDetailModal";
 export default function Cart() {
   const router = useRouter();
   const { user } = useAuthStore();
+  const { showToast } = useToast();
   const [isProcessing, setIsProcessing] = useState(false);
   const [addressData, setAddressData] = useState({ name: "", phone: "", address: "", lat: -6.200000, lng: 106.816666 });
   const [isAddressSaved, setIsAddressSaved] = useState(false);
@@ -113,7 +115,7 @@ export default function Cart() {
 
   const handleSaveAddress = async () => {
     if (!user) {
-      alert("Anda harus login untuk menyimpan alamat.");
+      showToast("Anda harus login untuk menyimpan alamat.", "error");
       return;
     }
     try {
@@ -121,29 +123,33 @@ export default function Cart() {
         address: addressData
       }, { merge: true });
       setIsAddressSaved(true);
+      showToast("Alamat berhasil disimpan");
     } catch (error) {
       console.error("Gagal menyimpan alamat:", error);
-      alert("Gagal menyimpan alamat ke database.");
+      showToast("Gagal menyimpan alamat ke database.", "error");
     }
   };
 
   const handleRemoveItem = async (itemId: string) => {
     if (!user) return;
     try {
-      await deleteDoc(doc(db, `users/${user.uid}/cart`, itemId));
+      await deleteDoc(doc(db, `users/${user.uid}/cart`, String(itemId)));
+      showToast("Produk dihapus dari keranjang", "info");
     } catch (error) {
       console.error("Gagal menghapus item:", error);
+      showToast("Gagal menghapus produk", "error");
     }
   };
 
   const handleUpdateQty = async (itemId: string, currentQty: number, delta: number) => {
     if (!user) return;
-    const newQty = currentQty + delta;
+    const qty = currentQty || 1;
+    const newQty = qty + delta;
     if (newQty <= 0) {
       await handleRemoveItem(itemId);
     } else {
       try {
-        await setDoc(doc(db, `users/${user.uid}/cart`, itemId), { qty: newQty }, { merge: true });
+        await setDoc(doc(db, `users/${user.uid}/cart`, String(itemId)), { qty: newQty }, { merge: true });
       } catch (error) {
         console.error("Gagal update qty:", error);
       }
@@ -155,7 +161,7 @@ export default function Cart() {
     try {
       const checkoutItems = cartItems.filter(item => selectedItems.has(item.id));
       if (checkoutItems.length === 0) {
-        alert("Pilih minimal satu produk untuk di-checkout.");
+        showToast("Pilih minimal satu produk untuk di-checkout.", "error");
         setIsProcessing(false);
         return;
       }
@@ -207,7 +213,7 @@ export default function Cart() {
                 await deleteDoc(doc(db, `users/${user.uid}/cart`, item.id.toString()));
               }
             }
-            alert("Pembayaran berhasil!");
+            showToast("Pembayaran berhasil diproses!", "success");
             router.push('/orders');
           },
           onPending: async function (result: any) {
@@ -219,18 +225,18 @@ export default function Cart() {
                 customerName: addressData.name,
                 customerPhone: addressData.phone,
                 address: addressData,
-                items: cartItems,
+                items: checkoutItems,
                 totalAmount: cartTotal + 15000 + 5000,
                 status: "pending",
                 createdAt: new Date().toISOString(),
               });
             }
-            alert("Menunggu pembayaran Anda...");
+            showToast("Menunggu pembayaran Anda...", "info");
             router.push('/orders');
           },
           onError: function (result: any) {
             console.error("Error:", result);
-            alert("Pembayaran gagal!");
+            showToast("Pembayaran gagal!", "error");
             setIsProcessing(false);
           },
           onClose: function () {
@@ -238,12 +244,12 @@ export default function Cart() {
           }
         });
       } else {
-        alert("Gagal mendapatkan token transaksi.");
+        showToast("Gagal mendapatkan token transaksi.", "error");
         setIsProcessing(false);
       }
     } catch (error) {
       console.error("Checkout error:", error);
-      alert("Terjadi kesalahan saat memproses pembayaran.");
+      showToast("Terjadi kesalahan saat memproses pembayaran.", "error");
       setIsProcessing(false);
     }
   };

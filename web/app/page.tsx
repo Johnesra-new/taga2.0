@@ -12,10 +12,12 @@ import ProductDetailModal from "@/components/ProductDetailModal";
 import { collection, getDocs, setDoc, doc, onSnapshot, deleteDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuthStore } from "@/store/authStore";
+import { useToast } from "@/components/ToastProvider";
 
 export default function Home() {
   const { user } = useAuthStore();
   const router = useRouter();
+  const { showToast } = useToast();
   const [heroData, setHeroData] = useState<any>(null);
   const [promoData, setPromoData] = useState<any[]>([]);
   const [displayProducts, setDisplayProducts] = useState<any[]>([]);
@@ -117,9 +119,11 @@ export default function Home() {
           qty: newQty,
           addedAt: new Date().toISOString()
         }, { merge: true });
+        showToast("Produk berhasil diperbarui di keranjang!", "success");
       }
     } catch (error) {
       console.error("Gagal update keranjang:", error);
+      showToast("Gagal update keranjang", "error");
     }
   };
 

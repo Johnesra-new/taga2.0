@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useAuthStore } from "@/store/authStore";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
+import { useToast } from "@/components/ToastProvider";
 import { doc, setDoc, deleteDoc, getDoc, collection, getDocs, limit, query } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
@@ -31,6 +32,7 @@ interface ProductDetailModalProps {
 export default function ProductDetailModal({ product, isOpen, onClose }: ProductDetailModalProps) {
   const { user } = useAuthStore();
   const router = useRouter();
+  const { showToast } = useToast();
   const [quantity, setQuantity] = useState(1);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isFavorite, setIsFavorite] = useState(false);
@@ -71,7 +73,7 @@ export default function ProductDetailModal({ product, isOpen, onClose }: Product
 
   const toggleFavorite = async () => {
     if (!user) {
-      alert("Anda harus login untuk memfavoritkan toko.");
+      showToast("Anda harus login untuk memfavoritkan toko.", "error");
       return;
     }
     try {
@@ -107,11 +109,11 @@ export default function ProductDetailModal({ product, isOpen, onClose }: Product
           qty: quantity,
           addedAt: new Date().toISOString()
         }, { merge: true });
-        alert("Produk berhasil ditambahkan ke keranjang!");
+        showToast("Produk berhasil ditambahkan ke keranjang!", "success");
         onClose();
       } catch (error) {
         console.error("Gagal menambahkan ke keranjang:", error);
-        alert("Terjadi kesalahan.");
+        showToast("Terjadi kesalahan.", "error");
       } finally {
         setIsProcessing(false);
       }

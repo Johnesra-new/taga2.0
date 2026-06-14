@@ -3,6 +3,7 @@ import { Inter, Poppins } from "next/font/google";
 import "./globals.css";
 import AuthProvider from "@/components/AuthProvider";
 import SplashScreen from "@/components/SplashScreen";
+import { ToastProvider } from "@/components/ToastProvider";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -30,7 +31,9 @@ export default function RootLayout({
       <body className={`${inter.variable} ${poppins.variable} font-sans antialiased bg-gray-50 text-gray-900 min-h-full flex flex-col`}>
         <SplashScreen />
         <AuthProvider>
-          {children}
+          <ToastProvider>
+            {children}
+          </ToastProvider>
         </AuthProvider>
         {/* Load Midtrans Snap Script conditionally for sandbox or production */}
         <script 

@@ -10,11 +10,13 @@ import dynamic from "next/dynamic";
 import Image from "next/image";
 import { doc, getDoc, updateDoc, collection, onSnapshot, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { useToast } from "@/components/ToastProvider";
 
 const LocationPickerMap = dynamic(() => import("@/components/LocationPickerMap"), { ssr: false });
 
 export default function Account() {
   const { user, role, isLoading } = useAuthStore();
+  const { showToast } = useToast();
   const [showKycForm, setShowKycForm] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [showFavorites, setShowFavorites] = useState(false);
@@ -67,11 +69,11 @@ export default function Account() {
         name: profileData.name,
         address: profileData.address
       });
-      alert("Profil berhasil diperbarui!");
+      showToast("Profil berhasil diperbarui!", "success");
       setShowEditProfile(false);
     } catch (error) {
       console.error("Gagal update profil:", error);
-      alert("Terjadi kesalahan saat menyimpan profil.");
+      showToast("Terjadi kesalahan saat menyimpan profil.", "error");
     } finally {
       setIsSavingProfile(false);
     }
@@ -171,7 +173,7 @@ export default function Account() {
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!ktpFile || !npwpFile || !storeFile) {
-                  alert("Foto KTP, Foto NPWP, dan Foto Toko wajib diunggah.");
+                  showToast("Foto KTP, Foto NPWP, dan Foto Toko wajib diunggah.", "error");
                   return;
                 }
 
@@ -227,11 +229,11 @@ export default function Account() {
                       userEmail: user.email,
                       submittedAt: new Date().toISOString(),
                     });
-                    alert("Pengajuan berhasil dikirim. Tunggu 3x24 jam untuk diverifikasi dan bisa diakses.");
+                    showToast("Pengajuan berhasil dikirim. Tunggu 3x24 jam untuk diverifikasi dan bisa diakses.", "success");
                     setShowKycForm(false);
                   }
                 } catch (error) {
-                  alert("Gagal mengirim KYC. Pastikan Firestore Rules Anda mengizinkan write ke koleksi 'kyc_submissions'.");
+                  showToast("Gagal mengirim KYC.", "error");
                   console.error("KYC Submit Error:", error);
                 } finally {
                   btn.innerHTML = originalText;
