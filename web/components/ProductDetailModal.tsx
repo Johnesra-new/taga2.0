@@ -1,6 +1,6 @@
 "use client";
 
-import { X, Star, ShoppingCart, Plus, Minus, Info, Heart, Truck, ShieldCheck, ChevronRight } from "lucide-react";
+import { X, Star, ShoppingCart, Plus, Minus, Info, Heart, Truck, ShieldCheck, ChevronRight, MessageCircle } from "lucide-react";
 import Image from "next/image";
 import { useAuthStore } from "@/store/authStore";
 import { useRouter } from "next/navigation";
@@ -153,11 +153,32 @@ export default function ProductDetailModal({ product, isOpen, onClose }: Product
                 )}
               </div>
               <div className="flex gap-2 overflow-x-auto hide-scrollbar">
-                {[1, 2, 3].map((_, idx) => (
+                {[1, 2, 3, 4].map((_, idx) => (
                   <div key={idx} className={`w-20 h-20 shrink-0 relative rounded-xl overflow-hidden cursor-pointer border-2 ${idx === 0 ? 'border-taniga-emerald' : 'border-transparent hover:border-gray-200'} transition-colors bg-gray-50`}>
                     <Image src={product.image} alt={product.name} fill className="object-cover opacity-80 hover:opacity-100" />
                   </div>
                 ))}
+              </div>
+              
+              {/* Share & Favorite */}
+              <div className="flex items-center justify-center gap-6 mt-6 pt-4 border-t border-gray-100">
+                <div className="flex items-center gap-2">
+                  <span className="text-gray-500 text-sm">Share:</span>
+                  <div className="flex items-center gap-1.5">
+                    {/* Placeholder for social icons */}
+                    <div className="w-6 h-6 rounded-full bg-blue-500 flex items-center justify-center text-white text-[10px] font-bold">f</div>
+                    <div className="w-6 h-6 rounded-full bg-blue-400 flex items-center justify-center text-white text-[10px] font-bold">t</div>
+                    <div className="w-6 h-6 rounded-full bg-red-500 flex items-center justify-center text-white text-[10px] font-bold">p</div>
+                  </div>
+                </div>
+                <div className="w-px h-6 bg-gray-200"></div>
+                <button 
+                  onClick={toggleFavorite}
+                  className="flex items-center gap-2 text-gray-500 hover:text-red-500 transition-colors"
+                >
+                  <Heart className={`w-6 h-6 ${isFavorite ? 'text-red-500 fill-red-500' : ''}`} />
+                  <span className="text-sm font-medium">Favorit (19,5RB)</span>
+                </button>
               </div>
             </div>
 
@@ -170,21 +191,14 @@ export default function ProductDetailModal({ product, isOpen, onClose }: Product
 
               <div className="flex flex-wrap items-center gap-4 text-sm mb-6">
                 <div className="flex items-center gap-1.5 pr-4 border-r border-gray-200">
-                  <span className="font-bold text-orange-500 underline underline-offset-4">{product.rating}</span>
+                  <span className="font-bold text-taniga-warning underline underline-offset-4">{product.rating}</span>
                   <div className="flex">
-                    {[1,2,3,4,5].map(i => <Star key={i} className={`w-4 h-4 ${i <= product.rating ? 'text-orange-400 fill-orange-400' : 'text-gray-300 fill-gray-300'}`} />)}
+                    {[1,2,3,4,5].map(i => <Star key={i} className={`w-4 h-4 ${i <= product.rating ? 'text-taniga-warning fill-taniga-warning' : 'text-gray-300 fill-gray-300'}`} />)}
                   </div>
                 </div>
-                <div className="pr-4 border-r border-gray-200 text-gray-600">
+                <div className="text-gray-600">
                   <span className="font-bold text-gray-800">{product.sold}</span> Terjual
                 </div>
-                <button 
-                  onClick={toggleFavorite}
-                  className="flex items-center gap-1.5 text-gray-500 hover:text-red-500 transition-colors"
-                >
-                  <Heart className={`w-5 h-5 ${isFavorite ? 'text-red-500 fill-red-500' : ''}`} />
-                  <span className="hidden sm:inline">{isFavorite ? 'Favorit' : 'Tambah ke Favorit'}</span>
-                </button>
               </div>
 
               {/* Price Block */}
@@ -283,6 +297,67 @@ export default function ProductDetailModal({ product, isOpen, onClose }: Product
                 )}
               </div>
 
+            </div>
+          </div>
+
+          {/* Store Profile Section */}
+          <div className="mt-8 bg-gray-50 p-6 md:p-8 rounded-xl border border-gray-100 flex flex-col md:flex-row items-center md:items-start gap-8">
+            {/* Left: Store Info & Buttons */}
+            <div className="flex items-center gap-4 border-b md:border-b-0 md:border-r border-gray-200 pb-6 md:pb-0 md:pr-8 w-full md:w-auto shrink-0">
+              <div className="relative">
+                <div className="w-16 h-16 rounded-full bg-white border border-gray-200 flex items-center justify-center shadow-sm overflow-hidden">
+                  <span className="font-bold text-xl text-taniga-pine">{product.supplierName?.charAt(0) || "T"}</span>
+                </div>
+                <div className="absolute -bottom-2 -left-1 bg-taniga-emerald text-white text-[10px] font-bold px-2 py-0.5 rounded-sm">
+                  Star+
+                </div>
+              </div>
+              <div>
+                <h3 className="font-bold text-gray-800 text-base">{product.supplierName || "Gallery Rajutku"}</h3>
+                <p className="text-xs text-gray-500 mt-1">Aktif 5 Jam Lalu</p>
+                <div className="flex gap-2 mt-3">
+                  <button className="flex items-center gap-1.5 px-3 py-1.5 border border-taniga-emerald bg-taniga-mint text-taniga-pine text-xs font-bold rounded-md hover:bg-taniga-emerald hover:text-white transition-colors">
+                    <MessageCircle className="w-3.5 h-3.5" /> Chat Sekarang
+                  </button>
+                  <button 
+                    onClick={() => {
+                      onClose();
+                      router.push(`/store/${product.supplierId || '123'}`);
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 border border-gray-300 bg-white text-gray-600 text-xs font-bold rounded-md hover:bg-gray-50 transition-colors"
+                  >
+                    Kunjungi Toko
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Store Stats */}
+            <div className="flex-1 grid grid-cols-2 lg:grid-cols-3 gap-y-4 gap-x-6 w-full text-sm">
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-gray-500">Penilaian</span>
+                <span className="font-bold text-taniga-emerald">34,3RB</span>
+              </div>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-gray-500">Persentase Chat Dibalas</span>
+                <span className="font-bold text-taniga-emerald">66%</span>
+              </div>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-gray-500">Bergabung</span>
+                <span className="font-bold text-taniga-emerald">25 bulan lalu</span>
+              </div>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-gray-500">Produk</span>
+                <span className="font-bold text-taniga-emerald">26</span>
+              </div>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-gray-500">Waktu Chat Dibalas</span>
+                <span className="font-bold text-taniga-emerald">hitungan jam</span>
+              </div>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-gray-500">Pengikut</span>
+                <span className="font-bold text-taniga-emerald">4,9RB</span>
+              </div>
             </div>
           </div>
 
