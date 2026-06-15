@@ -11,6 +11,7 @@ import Image from "next/image";
 import { doc, getDoc, updateDoc, collection, onSnapshot, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useToast } from "@/components/ToastProvider";
+import ProductDetailModal from "@/components/ProductDetailModal";
 
 const LocationPickerMap = dynamic(() => import("@/components/LocationPickerMap"), { ssr: false });
 
@@ -33,6 +34,7 @@ export default function Account() {
   const [profileData, setProfileData] = useState({ name: "", address: "" });
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [favoriteStores, setFavoriteStores] = useState<any[]>([]);
+  const [selectedProduct, setSelectedProduct] = useState<any>(null);
 
   useEffect(() => {
     if (user) {
@@ -446,9 +448,9 @@ export default function Account() {
                         </p>
                       </div>
                     </div>
-                    <button className="px-4 py-2 bg-taniga-mint text-taniga-pine text-xs font-bold rounded-lg hover:bg-taniga-emerald hover:text-white transition-colors">
+                    <Link href={`/store/${store.supplierId}`} className="px-4 py-2 bg-taniga-mint text-taniga-pine text-xs font-bold rounded-lg hover:bg-taniga-emerald hover:text-white transition-colors">
                       Kunjungi
-                    </button>
+                    </Link>
                   </div>
                 ))
               ) : (
@@ -484,7 +486,7 @@ export default function Account() {
               { id: 1, name: "Bawang Merah Brebes", price: "Rp 35.000", image: "https://images.unsplash.com/photo-1615484477778-ca3b77940c25?auto=format&fit=crop&w=400&q=80", rating: 4.8 },
               { id: 2, name: "Apel Fuji Manis Ekspor", price: "Rp 45.000", image: "https://images.unsplash.com/photo-1560806887-1e4cd0b6fac6?auto=format&fit=crop&w=400&q=80", rating: 5.0 },
             ].map((product) => (
-              <Link href={`/`} key={product.id} className="bg-white rounded-2xl overflow-hidden shadow-sm border border-gray-100 hover:shadow-md transition-shadow group">
+              <div onClick={() => setSelectedProduct(product)} key={product.id} className="bg-white rounded-2xl overflow-hidden shadow-sm border border-gray-100 hover:shadow-md transition-shadow group cursor-pointer">
                 <div className="h-32 bg-gray-100 relative overflow-hidden">
                   <Image src={product.image} alt={product.name} fill sizes="400px" className="object-cover group-hover:scale-105 transition-transform duration-500" />
                 </div>
@@ -497,12 +499,20 @@ export default function Account() {
                     </button>
                   </div>
                 </div>
-              </Link>
+              </div>
             ))}
           </div>
         </div>
 
       </div>
+
+      {/* Modal Detail Produk */}
+      <ProductDetailModal 
+        product={selectedProduct} 
+        isOpen={!!selectedProduct} 
+        onClose={() => setSelectedProduct(null)}
+        onSelectProduct={(product) => setSelectedProduct(product)}
+      />
     </ResponsiveLayout>
   );
 }
