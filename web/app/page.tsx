@@ -202,17 +202,17 @@ export default function Home() {
           />
           <div className="absolute inset-0 bg-gradient-to-r from-gray-900/90 via-gray-900/60 to-transparent"></div>
           <div className="absolute inset-0 p-6 md:p-10 flex flex-col justify-center">
-            <span className="inline-block px-3 py-1 bg-taniga-emerald/80 backdrop-blur-md text-white text-[10px] md:text-xs font-bold rounded-full w-max mb-3 uppercase tracking-widest border border-white/20 shadow-sm">
+            <span className="inline-block px-3 py-1 bg-taniga-emerald/80 backdrop-blur-md text-white text-[9px] md:text-xs font-bold rounded-full w-max mb-3 uppercase tracking-widest border border-white/20 shadow-sm">
               {badgeText}
             </span>
             <h2 
-              className="text-2xl md:text-4xl font-bold font-poppins text-white leading-tight mb-2 max-w-sm md:max-w-xl"
+              className="text-lg md:text-4xl font-bold font-poppins text-white leading-tight mb-2 max-w-sm md:max-w-xl"
               dangerouslySetInnerHTML={{ __html: titleText }}
             />
-            <p className="text-gray-300 text-xs md:text-sm mb-4 max-w-xs md:max-w-md line-clamp-2 md:line-clamp-none">
+            <p className="text-gray-300 text-[11px] md:text-sm mb-4 max-w-xs md:max-w-md line-clamp-2 md:line-clamp-none">
               {subtitleText}
             </p>
-            <button className="bg-white text-taniga-pine px-5 py-2.5 rounded-full text-xs md:text-sm font-bold w-max hover:bg-taniga-mint transition-colors flex items-center gap-2 shadow-lg shadow-white/10">
+            <button className="bg-white text-taniga-pine px-4 py-2 rounded-full text-[10px] md:text-sm font-bold w-max hover:bg-taniga-mint transition-colors flex items-center gap-2 shadow-lg shadow-white/10">
               {buttonText} <ChevronRight className="w-4 h-4" />
             </button>
           </div>
@@ -248,8 +248,8 @@ export default function Home() {
                       className="absolute inset-0 object-cover group-hover:scale-105 transition-transform duration-700"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
-                    <div className="absolute inset-0 p-4 flex items-end">
-                      <h4 className="text-white font-bold font-poppins text-sm md:text-base leading-snug">
+                    <div className="absolute inset-0 p-3 md:p-4 flex items-end">
+                      <h4 className="text-white font-bold font-poppins text-[11px] md:text-base leading-snug">
                         {promo.title}
                       </h4>
                     </div>
