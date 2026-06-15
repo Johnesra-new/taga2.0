@@ -192,7 +192,7 @@ export default function Home() {
       <div className="p-4 md:p-8 space-y-8">
         
         {/* Premium Hero Banner via Sanity CMS */}
-        <div className="w-full h-48 md:h-72 rounded-3xl overflow-hidden relative group cursor-pointer shadow-lg shadow-taniga-emerald/10">
+        <div className="w-full h-56 md:h-72 rounded-3xl overflow-hidden relative group cursor-pointer shadow-lg shadow-taniga-emerald/10">
           <Image 
             src={bannerImg} 
             alt="Hero Banner" 
@@ -209,10 +209,13 @@ export default function Home() {
               className="text-lg md:text-4xl font-bold font-poppins text-white leading-tight mb-2 max-w-sm md:max-w-xl"
               dangerouslySetInnerHTML={{ __html: titleText }}
             />
-            <p className="text-gray-300 text-[11px] md:text-sm mb-4 max-w-xs md:max-w-md line-clamp-2 md:line-clamp-none">
+            <p className="text-gray-300 text-[11px] md:text-sm mb-4 max-w-xs md:max-w-md line-clamp-3 md:line-clamp-none">
               {subtitleText}
             </p>
-            <button className="bg-white text-taniga-pine px-4 py-2 rounded-full text-[10px] md:text-sm font-bold w-max hover:bg-taniga-mint transition-colors flex items-center gap-2 shadow-lg shadow-white/10">
+            <button 
+              onClick={() => router.push('/categories')}
+              className="bg-white text-taniga-pine px-4 py-2 rounded-full text-[10px] md:text-sm font-bold w-max hover:bg-taniga-mint transition-colors flex items-center gap-2 shadow-lg shadow-white/10"
+            >
               {buttonText} <ChevronRight className="w-4 h-4" />
             </button>
           </div>
