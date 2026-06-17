@@ -66,11 +66,16 @@ export default function Orders() {
 
   const handleChatClick = async (supplierId: string, supplierName: string) => {
     if (!user) return;
+    if (!supplierId) {
+      showToast("Suplier tidak dapat dihubungi (ID tidak valid)", "error");
+      return;
+    }
     try {
       const chatId = await getOrCreateChat(user.uid, supplierId, supplierName, user.displayName || "Pembeli");
       router.push(`/messages/${chatId}`);
     } catch (error) {
       console.error("Gagal memulai chat", error);
+      showToast("Gagal memulai chat", "error");
     }
   };
 
