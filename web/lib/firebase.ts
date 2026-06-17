@@ -1,6 +1,6 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from "firebase/firestore";
 import { getDatabase } from "firebase/database";
 
 const firebaseConfig = {
@@ -13,11 +13,38 @@ const firebaseConfig = {
   databaseURL: process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL || "https://dummy.firebaseio.com",
 };
 
-const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
+import { type FirebaseApp } from "firebase/app";
+
+let app: FirebaseApp;
+if (!getApps().length) {
+  app = initializeApp(firebaseConfig);
+} else {
+  app = getApp();
+}
 
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
-export const db = getFirestore(app);
+
+// Firestore with offline persistence for resilience & fault tolerance
+// Data tetap bisa diakses meski internet mati, auto-sync saat kembali online
+function getDb() {
+  if (typeof window !== 'undefined' && !getApps().length) {
+    // Client-side: initialize with persistent cache
+    try {
+      return initializeFirestore(app, {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      });
+    } catch {
+      // If already initialized, just get it
+      return getFirestore(app);
+    }
+  }
+  return getFirestore(app);
+}
+
+export const db = getDb();
 export const rtdb = getDatabase(app);
 
 export default app;

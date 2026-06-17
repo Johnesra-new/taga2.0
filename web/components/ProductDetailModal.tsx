@@ -1,12 +1,12 @@
 "use client";
 
-import { X, Star, ShoppingCart, Plus, Minus, Info, Heart, Truck, ShieldCheck, ChevronRight, MessageCircle } from "lucide-react";
+import { X, Star, ShoppingCart, Plus, Minus, Info, Heart, Truck, ShieldCheck, ChevronRight, MessageCircle, Share2, Copy, Check } from "lucide-react";
 import Image from "next/image";
 import { useAuthStore } from "@/store/authStore";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import { useToast } from "@/components/ToastProvider";
-import { doc, setDoc, deleteDoc, getDoc, collection, getDocs, limit, query, onSnapshot } from "firebase/firestore";
+import { doc, setDoc, deleteDoc, getDoc, collection, getDocs, limit, query, onSnapshot, increment, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { getOrCreateChat } from "@/lib/chat";
 
@@ -16,8 +16,10 @@ interface Product {
   price: string;
   unit: string;
   image: string;
+  images?: string[];
   rating: number;
   sold: string;
+  stock?: number;
   discount?: string;
   description?: string;
   supplierId?: string;
@@ -40,6 +42,9 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
   const [isFavorite, setIsFavorite] = useState(false);
   const [recommendations, setRecommendations] = useState<Product[]>([]);
   const [storeData, setStoreData] = useState<any>(null);
+  const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+  const [showShareMenu, setShowShareMenu] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   useEffect(() => {
     if (user && product?.supplierId && isOpen) {
@@ -49,6 +54,9 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
       };
       checkFavorite();
     }
+    setSelectedImageIndex(0);
+    setShowShareMenu(false);
+    setLinkCopied(false);
   }, [user, product, isOpen]);
 
   // Realtime store stats
@@ -76,7 +84,6 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
               recs.push({ id: doc.id, ...doc.data() } as Product);
             }
           });
-          // Shuffle
           setRecommendations(recs.sort(() => 0.5 - Math.random()).slice(0, 4));
         } catch (error) {
           console.error("Gagal memuat rekomendasi:", error);
@@ -93,15 +100,21 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
     }
     try {
       const favRef = doc(db, `users/${user.uid}/favorites`, product!.supplierId!);
+      const storeRef = doc(db, "users", product!.supplierId!);
+      
       if (isFavorite) {
         await deleteDoc(favRef);
+        // Decrement follower count
+        try { await updateDoc(storeRef, { followersCount: increment(-1), favoritesCount: increment(-1) }); } catch {}
         setIsFavorite(false);
       } else {
         await setDoc(favRef, {
           supplierId: product!.supplierId!,
-          supplierName: product!.supplierName || "Koperasi Unit Desa Batu (KUD Batu)",
+          supplierName: product!.supplierName || "Koperasi",
           addedAt: new Date().toISOString()
         });
+        // Increment follower count
+        try { await updateDoc(storeRef, { followersCount: increment(1), favoritesCount: increment(1) }); } catch {}
         setIsFavorite(true);
       }
     } catch (error) {
@@ -110,6 +123,14 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
   };
 
   if (!isOpen || !product) return null;
+
+  // Build image array
+  const allImages: string[] = product.images && product.images.length > 0 
+    ? product.images 
+    : product.image ? [product.image] : [];
+  
+  const currentImage = allImages[selectedImageIndex] || product.image;
+  const isBase64 = currentImage?.startsWith("data:");
 
   const handleBuyClick = async () => {
     if (!user) {
@@ -151,6 +172,56 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
     }
   };
 
+  // Share functionality
+  const productUrl = typeof window !== 'undefined' 
+    ? `${window.location.origin}/store/${product.supplierId || ''}?product=${product.id}`
+    : '';
+
+  const shareText = `${product.name} - ${product.price}/${product.unit} di Taniga`;
+
+  const handleNativeShare = async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: product.name,
+          text: shareText,
+          url: productUrl,
+        });
+      } catch {
+        // User cancelled share
+      }
+    } else {
+      setShowShareMenu(!showShareMenu);
+    }
+  };
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(productUrl);
+      setLinkCopied(true);
+      showToast("Link produk berhasil disalin!", "success");
+      setTimeout(() => setLinkCopied(false), 2000);
+    } catch {
+      // Fallback for older browsers
+      const textArea = document.createElement("textarea");
+      textArea.value = productUrl;
+      document.body.appendChild(textArea);
+      textArea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textArea);
+      setLinkCopied(true);
+      showToast("Link produk berhasil disalin!", "success");
+      setTimeout(() => setLinkCopied(false), 2000);
+    }
+  };
+
+  const shareToWhatsApp = () => window.open(`https://wa.me/?text=${encodeURIComponent(shareText + " " + productUrl)}`, '_blank');
+  const shareToFacebook = () => window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(productUrl)}`, '_blank');
+  const shareToTwitter = () => window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(productUrl)}`, '_blank');
+
+  // Store profile image
+  const storeProfileImage = storeData?.profileImage || "";
+
   return (
     <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-hidden animate-in fade-in duration-200">
       <div 
@@ -171,36 +242,71 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
             {/* Left: Image Gallery */}
             <div className="space-y-4">
               <div className="w-full aspect-square relative rounded-2xl overflow-hidden bg-gray-50 border border-gray-100">
-                <Image 
-                  src={product.image} 
-                  alt={product.name} 
-                  fill
-                  className="object-cover"
-                />
+                {isBase64 ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={currentImage} alt={product.name} className="w-full h-full object-cover" />
+                ) : (
+                  <Image src={currentImage} alt={product.name} fill className="object-cover" />
+                )}
                 {product.discount && (
                   <div className="absolute top-4 left-4 bg-orange-500 text-white text-xs font-bold px-3 py-1.5 rounded-full shadow-sm uppercase tracking-wide">
                     {product.discount}
                   </div>
                 )}
               </div>
-              <div className="flex gap-2 overflow-x-auto hide-scrollbar">
-                {[1, 2, 3, 4].map((_, idx) => (
-                  <div key={idx} className={`w-20 h-20 shrink-0 relative rounded-xl overflow-hidden cursor-pointer border-2 ${idx === 0 ? 'border-taniga-emerald' : 'border-transparent hover:border-gray-200'} transition-colors bg-gray-50`}>
-                    <Image src={product.image} alt={product.name} fill className="object-cover opacity-80 hover:opacity-100" />
-                  </div>
-                ))}
-              </div>
+
+              {/* Thumbnail gallery — only show if more than 1 image */}
+              {allImages.length > 1 && (
+                <div className="flex gap-2 overflow-x-auto hide-scrollbar">
+                  {allImages.map((img, idx) => (
+                    <button 
+                      key={idx} 
+                      onClick={() => setSelectedImageIndex(idx)}
+                      className={`w-20 h-20 shrink-0 relative rounded-xl overflow-hidden cursor-pointer border-2 ${idx === selectedImageIndex ? 'border-taniga-emerald' : 'border-transparent hover:border-gray-200'} transition-colors bg-gray-50`}
+                    >
+                      {img.startsWith("data:") ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={img} alt={`Foto ${idx + 1}`} className="w-full h-full object-cover" />
+                      ) : (
+                        <Image src={img} alt={`Foto ${idx + 1}`} fill className="object-cover opacity-80 hover:opacity-100" />
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
               
               {/* Share & Favorite */}
-              <div className="flex items-center justify-center gap-6 mt-6 pt-4 border-t border-gray-100">
-                <div className="flex items-center gap-2">
-                  <span className="text-gray-500 text-sm">Share:</span>
-                  <div className="flex items-center gap-1.5">
-                    {/* Placeholder for social icons */}
-                    <div className="w-6 h-6 rounded-full bg-blue-500 flex items-center justify-center text-white text-[10px] font-bold">f</div>
-                    <div className="w-6 h-6 rounded-full bg-blue-400 flex items-center justify-center text-white text-[10px] font-bold">t</div>
-                    <div className="w-6 h-6 rounded-full bg-red-500 flex items-center justify-center text-white text-[10px] font-bold">p</div>
-                  </div>
+              <div className="flex items-center justify-center gap-6 mt-6 pt-4 border-t border-gray-100 relative">
+                <div className="relative">
+                  <button 
+                    onClick={handleNativeShare}
+                    className="flex items-center gap-2 text-gray-500 hover:text-taniga-emerald transition-colors"
+                  >
+                    <Share2 className="w-5 h-5" />
+                    <span className="text-sm font-medium">Bagikan</span>
+                  </button>
+
+                  {/* Share dropdown */}
+                  {showShareMenu && (
+                    <div className="absolute bottom-full left-0 mb-2 bg-white border border-gray-200 rounded-xl shadow-xl p-3 space-y-2 min-w-[200px] z-50 animate-in slide-in-from-bottom-2 duration-200">
+                      <button onClick={handleCopyLink} className="w-full flex items-center gap-3 px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors text-sm">
+                        {linkCopied ? <Check className="w-4 h-4 text-taniga-emerald" /> : <Copy className="w-4 h-4 text-gray-500" />}
+                        {linkCopied ? "Tersalin!" : "Salin Link"}
+                      </button>
+                      <button onClick={shareToWhatsApp} className="w-full flex items-center gap-3 px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors text-sm">
+                        <div className="w-4 h-4 rounded-full bg-green-500 flex items-center justify-center text-white text-[8px] font-bold">W</div>
+                        WhatsApp
+                      </button>
+                      <button onClick={shareToFacebook} className="w-full flex items-center gap-3 px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors text-sm">
+                        <div className="w-4 h-4 rounded-full bg-blue-600 flex items-center justify-center text-white text-[8px] font-bold">f</div>
+                        Facebook
+                      </button>
+                      <button onClick={shareToTwitter} className="w-full flex items-center gap-3 px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors text-sm">
+                        <div className="w-4 h-4 rounded-full bg-black flex items-center justify-center text-white text-[8px] font-bold">𝕏</div>
+                        Twitter / X
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <div className="w-px h-6 bg-gray-200"></div>
                 <button 
@@ -208,7 +314,7 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
                   className="flex items-center gap-2 text-gray-500 hover:text-red-500 transition-colors"
                 >
                   <Heart className={`w-6 h-6 ${isFavorite ? 'text-red-500 fill-red-500' : ''}`} />
-                  <span className="text-sm font-medium">Favorit (19,5RB)</span>
+                  <span className="text-sm font-medium">Favorit ({storeData?.favoritesCount || 0})</span>
                 </button>
               </div>
             </div>
@@ -246,7 +352,7 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
                 )}
               </div>
 
-              {/* Vouchers (Dummy) */}
+              {/* Vouchers */}
               <div className="flex flex-wrap items-center gap-2 mb-6">
                 <span className="text-sm text-gray-500 w-24">Voucher Toko</span>
                 <span className="text-xs font-bold text-taniga-emerald bg-taniga-mint px-2 py-1 rounded">Diskon 10%</span>
@@ -292,7 +398,11 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
                     <Plus className="w-3 h-3" />
                   </button>
                 </div>
-                <span className="text-xs text-gray-400 ml-2">Tersedia {Math.floor(Math.random() * 100) + 50} Stok</span>
+                <span className="text-xs text-gray-400 ml-2">
+                  {product.stock !== undefined && product.stock !== null 
+                    ? `Tersedia ${product.stock} Stok` 
+                    : "Stok tersedia"}
+                </span>
               </div>
 
               {/* Warning if not logged in */}
@@ -337,15 +447,21 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
             <div className="flex items-center gap-4 border-b md:border-b-0 md:border-r border-gray-200 pb-6 md:pb-0 md:pr-8 w-full md:w-auto shrink-0">
               <div className="relative">
                 <div className="w-16 h-16 rounded-full bg-white border border-gray-200 flex items-center justify-center shadow-sm overflow-hidden">
-                  <span className="font-bold text-xl text-taniga-pine">{product.supplierName?.charAt(0) || "T"}</span>
-                </div>
-                <div className="absolute -bottom-2 -left-1 bg-taniga-emerald text-white text-[10px] font-bold px-2 py-0.5 rounded-sm">
-                  Star+
+                  {storeProfileImage ? (
+                    storeProfileImage.startsWith("data:") ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={storeProfileImage} alt="Profil Toko" className="w-full h-full object-cover" />
+                    ) : (
+                      <Image src={storeProfileImage} alt="Profil Toko" width={64} height={64} className="object-cover" />
+                    )
+                  ) : (
+                    <span className="font-bold text-xl text-taniga-pine">{product.supplierName?.charAt(0) || "T"}</span>
+                  )}
                 </div>
               </div>
               <div>
-                <h3 className="font-bold text-gray-800 text-base">{product.supplierName || "Gallery Rajutku"}</h3>
-                <p className="text-xs text-gray-500 mt-1">Aktif 5 Jam Lalu</p>
+                <h3 className="font-bold text-gray-800 text-base">{product.supplierName || "Koperasi Tani"}</h3>
+                <p className="text-xs text-gray-500 mt-1">Aktif {storeData?.lastActive || "baru-baru ini"}</p>
                 <div className="flex gap-2 mt-3">
                   <button 
                     onClick={handleChatClick}
@@ -372,7 +488,7 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
                 const stats = {
                   ratingCount: storeData?.ratingCount || 0,
                   chatPerformance: storeData?.chatPerformance || 0,
-                  joined: storeData?.joined || "Baru",
+                  joined: storeData?.joined || storeData?.createdAt || "Baru",
                   productsCount: storeData?.productsCount || 0,
                   responseTime: storeData?.responseTime || "-",
                   followersCount: storeData?.followersCount || 0,
@@ -427,6 +543,9 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
                   <li className="flex justify-between"><span className="text-gray-500">Kondisi</span> <span className="font-semibold text-gray-800 text-right">Baru (Segar)</span></li>
                   <li className="flex justify-between"><span className="text-gray-500">Berat Satuan</span> <span className="font-semibold text-gray-800 text-right">1 {product.unit}</span></li>
                   <li className="flex justify-between"><span className="text-gray-500">Asal</span> <span className="font-semibold text-gray-800 text-right">Malang, Jawa Timur</span></li>
+                  {product.stock !== undefined && product.stock !== null && (
+                    <li className="flex justify-between"><span className="text-gray-500">Stok</span> <span className="font-semibold text-gray-800 text-right">{product.stock}</span></li>
+                  )}
                 </ul>
               </div>
               <div className="md:col-span-2 text-sm text-gray-600 leading-relaxed whitespace-pre-line bg-white p-4 rounded-xl border border-gray-100">
@@ -455,25 +574,34 @@ export default function ProductDetailModal({ product, isOpen, onClose, onSelectP
               </div>
               
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                {recommendations.map((rec) => (
-                  <div key={rec.id} className="bg-white rounded-xl border border-gray-100 overflow-hidden hover:shadow-lg transition-shadow cursor-pointer group" onClick={() => { if (onSelectProduct) onSelectProduct(rec); }}>
-                    <div className="w-full aspect-square bg-gray-50 relative overflow-hidden">
-                      <Image src={rec.image} alt={rec.name} fill sizes="200px" className="object-cover group-hover:scale-105 transition-transform duration-500" />
-                      {rec.discount && (
-                        <div className="absolute top-2 left-2 bg-orange-500 text-white text-[10px] font-bold px-2 py-0.5 rounded shadow-sm">
-                          {rec.discount}
+                {recommendations.map((rec) => {
+                  const recImg = rec.images?.[0] || rec.image;
+                  const recIsBase64 = recImg?.startsWith("data:");
+                  return (
+                    <div key={rec.id} className="bg-white rounded-xl border border-gray-100 overflow-hidden hover:shadow-lg transition-shadow cursor-pointer group" onClick={() => { if (onSelectProduct) onSelectProduct(rec); }}>
+                      <div className="w-full aspect-square bg-gray-50 relative overflow-hidden">
+                        {recIsBase64 ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={recImg} alt={rec.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                        ) : (
+                          <Image src={recImg} alt={rec.name} fill sizes="200px" className="object-cover group-hover:scale-105 transition-transform duration-500" />
+                        )}
+                        {rec.discount && (
+                          <div className="absolute top-2 left-2 bg-orange-500 text-white text-[10px] font-bold px-2 py-0.5 rounded shadow-sm">
+                            {rec.discount}
+                          </div>
+                        )}
+                      </div>
+                      <div className="p-3">
+                        <h4 className="font-semibold text-xs text-gray-800 line-clamp-2 min-h-[2rem] leading-snug">{rec.name}</h4>
+                        <div className="mt-2 flex items-center justify-between">
+                          <span className="font-bold font-poppins text-taniga-pine text-sm">{rec.price}</span>
+                          <span className="text-[10px] text-gray-400">{rec.sold} Tjl</span>
                         </div>
-                      )}
-                    </div>
-                    <div className="p-3">
-                      <h4 className="font-semibold text-xs text-gray-800 line-clamp-2 min-h-[2rem] leading-snug">{rec.name}</h4>
-                      <div className="mt-2 flex items-center justify-between">
-                        <span className="font-bold font-poppins text-taniga-pine text-sm">{rec.price}</span>
-                        <span className="text-[10px] text-gray-400">{rec.sold} Tjl</span>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

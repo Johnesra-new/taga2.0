@@ -1,31 +1,31 @@
 "use client";
 
-import { TrendingUp, Package, Clock, ShieldCheck, Wallet, ChevronRight, Plus } from "lucide-react";
+import { TrendingUp, Package, Clock, ShieldCheck, Wallet, ChevronRight, Plus, MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { collection, onSnapshot } from "firebase/firestore";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuthStore } from "@/store/authStore";
+import { useRouter } from "next/navigation";
 
 export default function SupplierDashboard() {
   const { user } = useAuthStore();
+  const router = useRouter();
   const [stats, setStats] = useState({ revenue: 0, activeOrders: 0, products: 0 });
   const [orders, setOrders] = useState<any[]>([]);
+  const [recentChats, setRecentChats] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!user) return;
 
     // Fetch products count (real-time)
+    const productsQuery = query(collection(db, "products"), where("supplierId", "==", user.uid));
     const unsubProducts = onSnapshot(
-      collection(db, "products"),
+      productsQuery,
       (snap) => {
-        // Hitung produk milik supplier ini
         let count = 0;
-        snap.forEach((doc) => {
-          const data = doc.data();
-          if (data.supplierId === user.uid) count++;
-        });
+        snap.forEach(() => { count++; });
         setStats(prev => ({ ...prev, products: count }));
         setLoading(false);
       },
@@ -36,8 +36,9 @@ export default function SupplierDashboard() {
     );
 
     // Fetch orders (real-time) — untuk supplier ini
+    const ordersQuery = query(collection(db, "orders"), where("supplierId", "==", user.uid));
     const unsubOrders = onSnapshot(
-      collection(db, "orders"),
+      ordersQuery,
       (snap) => {
         const supplierOrders: any[] = [];
         let totalRevenue = 0;
@@ -45,29 +46,50 @@ export default function SupplierDashboard() {
 
         snap.forEach((doc) => {
           const data = doc.data();
-          if (data.supplierId === user.uid) {
-            supplierOrders.push({ id: doc.id, ...data });
-            if (data.status === "ACTIVE" || data.status === "PROCESSING") {
-              activeCount++;
-            }
-            if (data.status === "COMPLETED") {
-              totalRevenue += data.total || 0;
-            }
+          supplierOrders.push({ id: doc.id, ...data });
+          
+          if (["ACTIVE", "PAID", "PROCESSING", "SHIPPED"].includes(data.status)) {
+            activeCount++;
+          }
+          if (data.status === "COMPLETED") {
+            totalRevenue += data.total || 0;
           }
         });
 
-        setOrders(supplierOrders.slice(0, 5)); // Ambil 5 terbaru
+        setOrders(supplierOrders.slice(0, 5));
         setStats(prev => ({ ...prev, revenue: totalRevenue, activeOrders: activeCount }));
       },
       (error) => {
-        // Koleksi orders mungkin belum ada, tidak masalah
         console.log("Orders collection belum ada atau tidak bisa diakses:", error.message);
+      }
+    );
+
+    // Fetch chats (real-time) — pesan masuk untuk supplier ini
+    const chatQuery = query(collection(db, "chats"), where("participants", "array-contains", user.uid));
+    const unsubChats = onSnapshot(
+      chatQuery,
+      (snap) => {
+        const chats: any[] = [];
+        snap.forEach((doc) => {
+          const data = doc.data();
+          // Hanya tampilkan chat dimana supplier bukan yang memulai
+          if (data.supplierId === user.uid) {
+            chats.push({ id: doc.id, ...data });
+          }
+        });
+        // Sort by updatedAt descending
+        chats.sort((a, b) => (b.updatedAt?.toMillis?.() || 0) - (a.updatedAt?.toMillis?.() || 0));
+        setRecentChats(chats.slice(0, 5));
+      },
+      (error) => {
+        console.log("Chats belum ada:", error.message);
       }
     );
 
     return () => {
       unsubProducts();
       unsubOrders();
+      unsubChats();
     };
   }, [user]);
 
@@ -116,9 +138,9 @@ export default function SupplierDashboard() {
             <p className="text-xs md:text-sm text-white/90 max-w-lg leading-relaxed">Dana hasil penjualan B2B diamankan oleh Taniga. Dana otomatis cair ke saldo Anda saat sistem IoT mendeteksi barang telah tiba di gudang pembeli.</p>
           </div>
         </div>
-        <button className="px-6 py-2.5 bg-white text-taniga-pine text-sm font-bold rounded-xl shadow-sm hover:bg-gray-50 transition-colors w-full md:w-auto relative z-10 whitespace-nowrap">
+        <Link href="/supplier/wallet" className="px-6 py-2.5 bg-white text-taniga-pine text-sm font-bold rounded-xl shadow-sm hover:bg-gray-50 transition-colors w-full md:w-auto relative z-10 whitespace-nowrap text-center block md:inline-block">
           Tarik Saldo
-        </button>
+        </Link>
       </div>
 
       {/* Stats Grid */}
@@ -158,44 +180,89 @@ export default function SupplierDashboard() {
         </Link>
       </div>
 
-      {/* Pesanan Terbaru */}
-      <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden mb-8">
-        <div className="px-5 md:px-6 py-4 md:py-5 border-b border-gray-50 flex items-center justify-between">
-          <h3 className="text-base md:text-lg font-bold font-poppins text-gray-800">Pesanan B2B Terbaru</h3>
-          <Link href="/supplier/orders" className="text-xs md:text-sm font-bold text-taniga-emerald hover:text-taniga-pine transition-colors flex items-center gap-1">
-            Lihat Semua <ChevronRight className="w-4 h-4 hidden md:block" />
-          </Link>
-        </div>
-        
-        {orders.length > 0 ? (
-          <div className="divide-y divide-gray-50">
-            {orders.map((order) => (
-              <div key={order.id} className="p-5 flex items-center justify-between hover:bg-gray-50/50 transition-colors">
-                <div>
-                  <span className="font-bold text-gray-800 text-sm">{order.buyerName || "Pembeli"}</span>
-                  <span className="text-xs text-gray-500 block mt-0.5">
-                    {order.createdAt ? new Date(order.createdAt).toLocaleDateString("id-ID") : "-"}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+        {/* Pesanan Terbaru */}
+        <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+          <div className="px-5 md:px-6 py-4 md:py-5 border-b border-gray-50 flex items-center justify-between">
+            <h3 className="text-base md:text-lg font-bold font-poppins text-gray-800">Pesanan B2B Terbaru</h3>
+            <Link href="/supplier/orders" className="text-xs md:text-sm font-bold text-taniga-emerald hover:text-taniga-pine transition-colors flex items-center gap-1">
+              Lihat Semua <ChevronRight className="w-4 h-4 hidden md:block" />
+            </Link>
+          </div>
+          
+          {orders.length > 0 ? (
+            <div className="divide-y divide-gray-50">
+              {orders.map((order) => (
+                <div key={order.id} className="p-5 flex items-center justify-between hover:bg-gray-50/50 transition-colors">
+                  <div>
+                    <span className="font-bold text-gray-800 text-sm">{order.buyerName || "Pembeli"}</span>
+                    <span className="text-xs text-gray-500 block mt-0.5">
+                      {order.createdAt ? new Date(order.createdAt).toLocaleDateString("id-ID") : "-"}
+                    </span>
+                  </div>
+                  <span className={`px-2.5 py-1 text-[10px] font-bold rounded-md uppercase ${
+                    order.status === "COMPLETED" ? "bg-gray-100 text-gray-500" :
+                    order.status === "ACTIVE" ? "bg-taniga-mint text-taniga-pine" :
+                    "bg-gray-100 text-gray-500"
+                  }`}>
+                    {order.status || "PENDING"}
                   </span>
                 </div>
-                <span className={`px-2.5 py-1 text-[10px] font-bold rounded-md uppercase ${
-                  order.status === "COMPLETED" ? "bg-gray-100 text-gray-500" :
-                  order.status === "ACTIVE" ? "bg-taniga-mint text-taniga-pine" :
-                  "bg-gray-100 text-gray-500"
-                }`}>
-                  {order.status || "PENDING"}
-                </span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="p-8 text-center text-gray-500">
-            <div className="w-16 h-16 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-3">
-              <TrendingUp className="w-8 h-8 text-gray-300" />
+              ))}
             </div>
-            <p className="font-medium text-gray-800 mb-1">Belum ada pesanan baru</p>
-            <p className="text-xs">Tunggu pembeli membuat pesanan dari toko Anda.</p>
+          ) : (
+            <div className="p-8 text-center text-gray-500">
+              <div className="w-16 h-16 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-3">
+                <TrendingUp className="w-8 h-8 text-gray-300" />
+              </div>
+              <p className="font-medium text-gray-800 mb-1">Belum ada pesanan baru</p>
+              <p className="text-xs">Tunggu pembeli membuat pesanan dari toko Anda.</p>
+            </div>
+          )}
+        </div>
+
+        {/* Chat Masuk dari Buyer */}
+        <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+          <div className="px-5 md:px-6 py-4 md:py-5 border-b border-gray-50 flex items-center justify-between">
+            <h3 className="text-base md:text-lg font-bold font-poppins text-gray-800 flex items-center gap-2">
+              <MessageCircle className="w-5 h-5 text-taniga-emerald" /> Pesan Masuk
+            </h3>
+            <Link href="/supplier/messages" className="text-xs md:text-sm font-bold text-taniga-emerald hover:text-taniga-pine transition-colors flex items-center gap-1">
+              Lihat Semua <ChevronRight className="w-4 h-4 hidden md:block" />
+            </Link>
           </div>
-        )}
+          
+          {recentChats.length > 0 ? (
+            <div className="divide-y divide-gray-50">
+              {recentChats.map((chat) => (
+                <div 
+                  key={chat.id} 
+                  onClick={() => router.push(`/messages/${chat.id}`)}
+                  className="p-4 flex items-center gap-3 hover:bg-gray-50/50 transition-colors cursor-pointer"
+                >
+                  <div className="w-10 h-10 rounded-full bg-taniga-pine flex items-center justify-center text-white font-bold shrink-0">
+                    {chat.userName?.charAt(0) || "P"}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h4 className="font-bold text-gray-800 text-sm truncate">{chat.userName || "Pembeli"}</h4>
+                    <p className="text-xs text-gray-500 truncate">{chat.lastMessage || "Memulai percakapan..."}</p>
+                  </div>
+                  <div className="text-[10px] text-gray-400 shrink-0">
+                    {chat.updatedAt?.toDate ? new Date(chat.updatedAt.toDate()).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : ""}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="p-8 text-center text-gray-500">
+              <div className="w-16 h-16 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-3">
+                <MessageCircle className="w-8 h-8 text-gray-300" />
+              </div>
+              <p className="font-medium text-gray-800 mb-1">Belum ada pesan</p>
+              <p className="text-xs">Pesan dari pembeli akan muncul di sini.</p>
+            </div>
+          )}
+        </div>
       </div>
       
     </div>

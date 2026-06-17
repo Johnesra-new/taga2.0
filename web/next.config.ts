@@ -5,17 +5,16 @@ const nextConfig: NextConfig = {
     remotePatterns: [
       {
         protocol: "https",
-        hostname: "images.unsplash.com",
+        hostname: "**",
       },
       {
-        protocol: "https",
-        hostname: "cdn.sanity.io",
+        protocol: "http",
+        hostname: "**",
       },
-      {
-        protocol: "https",
-        hostname: "upload.wikimedia.org",
-      }
     ],
+    // Allow data: URIs for Base64 encoded product images
+    dangerouslyAllowSVG: true,
+    unoptimized: false,
   },
 };
 

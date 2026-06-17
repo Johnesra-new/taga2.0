@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Package, FileText, Settings, LogOut } from "lucide-react";
+import { LayoutDashboard, Package, FileText, Settings, LogOut, MessageCircle, Wallet } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
@@ -26,6 +26,8 @@ export default function SupplierLayout({ children }: { children: React.ReactNode
     { label: "Dasbor Utama", icon: LayoutDashboard, href: "/supplier" },
     { label: "Pesanan B2B", icon: FileText, href: "/supplier/orders" },
     { label: "Katalog Produk", icon: Package, href: "/supplier/products" },
+    { label: "Pesan Masuk", icon: MessageCircle, href: "/supplier/messages" },
+    { label: "Dompet", icon: Wallet, href: "/supplier/wallet" },
     { label: "Pengaturan Toko", icon: Settings, href: "/supplier/settings" },
   ];
 

@@ -24,6 +24,7 @@ export async function POST(req: Request) {
         phone: body.customerPhone,
       },
       item_details: body.items,
+      enabled_payments: ["qris", "gopay", "shopeepay", "other_qris", "bank_transfer", "bca_va", "bni_va", "bri_va", "echannel", "permata_va"],
     };
 
     // Request transaction token from Midtrans

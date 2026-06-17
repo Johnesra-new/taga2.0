@@ -4,6 +4,9 @@ import "./globals.css";
 import AuthProvider from "@/components/AuthProvider";
 import SplashScreen from "@/components/SplashScreen";
 import { ToastProvider } from "@/components/ToastProvider";
+import ErrorBoundary from "@/components/ErrorBoundary";
+import ConnectionIndicator from "@/components/ConnectionIndicator";
+import Script from "next/script";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -32,15 +35,18 @@ export default function RootLayout({
         <SplashScreen />
         <AuthProvider>
           <ToastProvider>
-            {children}
+            <ErrorBoundary>
+              <ConnectionIndicator />
+              {children}
+            </ErrorBoundary>
           </ToastProvider>
         </AuthProvider>
         {/* Load Midtrans Snap Script conditionally for sandbox or production */}
-        <script 
+        <Script 
           src={process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY?.startsWith("SB-") ? "https://app.sandbox.midtrans.com/snap/snap.js" : "https://app.midtrans.com/snap/snap.js"} 
           data-client-key={process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY} 
-          async
-        ></script>
+          strategy="beforeInteractive"
+        />
       </body>
     </html>
   );

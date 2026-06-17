@@ -35,6 +35,7 @@ export default function Account() {
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [favoriteStores, setFavoriteStores] = useState<any[]>([]);
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
+  const [recommendedProducts, setRecommendedProducts] = useState<any[]>([]);
 
   useEffect(() => {
     if (user) {
@@ -51,14 +52,31 @@ export default function Account() {
       fetchUserData();
 
       // Subscribe realtime ke koleksi favorites
-      const unsubscribe = onSnapshot(collection(db, `users/${user.uid}/favorites`), (snapshot) => {
+      const unsubscribeFavorites = onSnapshot(collection(db, `users/${user.uid}/favorites`), (snapshot) => {
         const stores: any[] = [];
         snapshot.forEach((doc) => {
           stores.push({ id: doc.id, ...doc.data() });
         });
         setFavoriteStores(stores);
       });
-      return () => unsubscribe();
+
+      // Ambil rekomendasi produk secara real-time
+      const unsubscribeProducts = onSnapshot(collection(db, "products"), (snapshot) => {
+        const products: any[] = [];
+        snapshot.forEach((doc) => {
+          if (doc.data().isActive !== false) {
+            products.push({ id: doc.id, ...doc.data() });
+          }
+        });
+        // Shuffle array and take 4 for recommendations
+        const shuffled = products.sort(() => 0.5 - Math.random()).slice(0, 4);
+        setRecommendedProducts(shuffled);
+      });
+
+      return () => {
+        unsubscribeFavorites();
+        unsubscribeProducts();
+      };
     }
   }, [user]);
 
@@ -482,25 +500,31 @@ export default function Account() {
           </div>
           
           <div className="grid grid-cols-2 gap-4">
-            {[
-              { id: 1, name: "Bawang Merah Brebes", price: "Rp 35.000", image: "https://images.unsplash.com/photo-1615484477778-ca3b77940c25?auto=format&fit=crop&w=400&q=80", rating: 4.8 },
-              { id: 2, name: "Apel Fuji Manis Ekspor", price: "Rp 45.000", image: "https://images.unsplash.com/photo-1560806887-1e4cd0b6fac6?auto=format&fit=crop&w=400&q=80", rating: 5.0 },
-            ].map((product) => (
-              <div onClick={() => setSelectedProduct(product)} key={product.id} className="bg-white rounded-2xl overflow-hidden shadow-sm border border-gray-100 hover:shadow-md transition-shadow group cursor-pointer">
-                <div className="h-32 bg-gray-100 relative overflow-hidden">
-                  <Image src={product.image} alt={product.name} fill sizes="400px" className="object-cover group-hover:scale-105 transition-transform duration-500" />
-                </div>
-                <div className="p-3">
-                  <h4 className="font-semibold text-xs md:text-sm text-gray-800 line-clamp-2 min-h-[2rem]">{product.name}</h4>
-                  <div className="mt-2 flex items-center justify-between">
-                    <span className="font-bold font-poppins text-taniga-pine text-xs md:text-sm">{product.price}</span>
-                    <button className="w-7 h-7 bg-taniga-mint text-taniga-emerald rounded-full flex items-center justify-center hover:bg-taniga-emerald hover:text-white transition-colors">
-                      <ShoppingCart className="w-3.5 h-3.5" />
-                    </button>
+            {recommendedProducts.map((product) => {
+              const productImg = product.images?.[0] || product.image;
+              const isBase64 = productImg?.startsWith("data:");
+              return (
+                <div onClick={() => setSelectedProduct(product)} key={product.id} className="bg-white rounded-2xl overflow-hidden shadow-sm border border-gray-100 hover:shadow-md transition-shadow group cursor-pointer">
+                  <div className="h-32 bg-gray-100 relative overflow-hidden">
+                    {isBase64 ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={productImg} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                    ) : (
+                      <Image src={productImg} alt={product.name} fill sizes="400px" className="object-cover group-hover:scale-105 transition-transform duration-500" />
+                    )}
+                  </div>
+                  <div className="p-3">
+                    <h4 className="font-semibold text-xs md:text-sm text-gray-800 line-clamp-2 min-h-[2rem]">{product.name}</h4>
+                    <div className="mt-2 flex items-center justify-between">
+                      <span className="font-bold font-poppins text-taniga-pine text-xs md:text-sm">{product.price}</span>
+                      <button className="w-7 h-7 bg-taniga-mint text-taniga-emerald rounded-full flex items-center justify-center hover:bg-taniga-emerald hover:text-white transition-colors">
+                        <ShoppingCart className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 

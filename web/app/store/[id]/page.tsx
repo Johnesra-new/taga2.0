@@ -4,7 +4,7 @@ import ResponsiveLayout from "@/components/ResponsiveLayout";
 import { Star, MessageCircle, Plus, ChevronRight } from "lucide-react";
 import Image from "next/image";
 import { useState, useEffect, use } from "react";
-import { collection, doc, query, where, onSnapshot, getDocs, setDoc } from "firebase/firestore";
+import { collection, doc, query, where, onSnapshot, getDocs, setDoc, deleteDoc, increment, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuthStore } from "@/store/authStore";
 import { useToast } from "@/components/ToastProvider";
@@ -70,15 +70,19 @@ export default function StoreProfilePage(props: { params: Promise<{ id: string }
     }
     try {
       const favRef = doc(db, `users/${user.uid}/favorites`, params.id);
+      const storeRef = doc(db, "users", params.id);
+      
       if (isFavorite) {
-        await setDoc(favRef, { deleted: true }, { merge: true });
+        await deleteDoc(favRef);
+        try { await updateDoc(storeRef, { followersCount: increment(-1), favoritesCount: increment(-1) }); } catch {}
         setIsFavorite(false);
       } else {
         await setDoc(favRef, {
           supplierId: params.id,
-          supplierName: storeData?.displayName || storeData?.supplierName || storeData?.name || "Koperasi Tani Makmur",
+          supplierName: storeData?.displayName || storeData?.supplierName || storeData?.name || storeData?.storeName || "Koperasi Tani Makmur",
           addedAt: new Date().toISOString()
         });
+        try { await updateDoc(storeRef, { followersCount: increment(1), favoritesCount: increment(1) }); } catch {}
         setIsFavorite(true);
       }
     } catch (error) {
@@ -92,7 +96,7 @@ export default function StoreProfilePage(props: { params: Promise<{ id: string }
       return;
     }
     try {
-      const storeName = storeData?.displayName || storeData?.supplierName || storeData?.name || "Koperasi Tani Makmur";
+      const storeName = storeData?.displayName || storeData?.supplierName || storeData?.name || storeData?.storeName || "Koperasi Tani Makmur";
       const chatId = await getOrCreateChat(user.uid, params.id, storeName, user.displayName || "Pembeli");
       router.push(`/messages/${chatId}`);
     } catch {
@@ -109,18 +113,42 @@ export default function StoreProfilePage(props: { params: Promise<{ id: string }
     rating: storeData?.rating || 0,
     ratingCount: storeData?.ratingCount || 0,
     chatPerformance: storeData?.chatPerformance || 0,
-    joined: storeData?.joined || "Baru",
+    joined: storeData?.joined || storeData?.createdAt || "Baru",
     favoritesCount: storeData?.favoritesCount || 0 
   };
 
-  const storeNameDisplay = storeData?.displayName || storeData?.supplierName || storeData?.name || "Koperasi Tani Makmur";
+  const storeNameDisplay = storeData?.displayName || storeData?.supplierName || storeData?.name || storeData?.storeName || "Koperasi Tani Makmur";
+  const storeProfileImage = storeData?.profileImage || "";
+
+  // Helper to render store avatar
+  const renderAvatar = (size: "sm" | "md" | "lg") => {
+    const sizeClasses = { sm: "w-14 h-14", md: "w-20 h-20", lg: "w-14 h-14" };
+    const textSize = { sm: "text-2xl", md: "text-2xl", lg: "text-2xl" };
+    
+    return (
+      <div className={`${sizeClasses[size]} rounded-full bg-white flex items-center justify-center border-2 border-white overflow-hidden shrink-0 shadow-md`}>
+        {storeProfileImage ? (
+          storeProfileImage.startsWith("data:") ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={storeProfileImage} alt="Profil Toko" className="w-full h-full object-cover" />
+          ) : (
+            <Image src={storeProfileImage} alt="Profil Toko" width={80} height={80} className="object-cover w-full h-full" />
+          )
+        ) : (
+          <span className={`${textSize[size]} font-bold text-taniga-pine`}>
+            {storeNameDisplay.charAt(0).toUpperCase()}
+          </span>
+        )}
+      </div>
+    );
+  };
 
   return (
     <ResponsiveLayout>
       <div className="bg-gray-50 md:bg-gray-50 min-h-screen pb-12">
         <div className="max-w-7xl mx-auto">
           
-          {/* Mobile Header Image Background (Shown only on mobile) */}
+          {/* Mobile Header Image Background */}
           <div className="md:hidden relative w-full h-[200px] bg-taniga-pine overflow-hidden">
             <Image 
               src={storeData?.banner || "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=1200&q=80"} 
@@ -133,22 +161,15 @@ export default function StoreProfilePage(props: { params: Promise<{ id: string }
             {/* Store Info Overlay */}
             <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between z-10">
               <div className="flex items-center gap-3">
-                <div className="w-14 h-14 bg-white rounded-full flex items-center justify-center border-2 border-white relative shrink-0 overflow-hidden shadow-md">
-                  <span className="text-2xl font-bold text-taniga-pine">
-                    {storeNameDisplay.charAt(0).toUpperCase()}
-                  </span>
-                  <div className="absolute bottom-0 left-0 right-0 bg-taniga-emerald text-white text-[8px] font-bold py-0.5 text-center">
-                    Star+
-                  </div>
-                </div>
+                {renderAvatar("sm")}
                 <div>
                   <h1 className="text-base font-bold text-white flex items-center gap-1 line-clamp-1">
                     {storeNameDisplay} <ChevronRight className="w-4 h-4" />
                   </h1>
                   <div className="flex items-center gap-2 text-[11px] text-white/90 mt-0.5 font-medium">
-                    <span className="flex items-center gap-0.5 text-orange-400"><Star className="w-3 h-3 fill-orange-400" /> {stats.rating || "4.8"}</span>
+                    <span className="flex items-center gap-0.5 text-orange-400"><Star className="w-3 h-3 fill-orange-400" /> {stats.rating || "0"}</span>
                     <span className="text-white/50">|</span>
-                    <span>{formatNum(stats.followersCount || 7400)} Pengikut</span>
+                    <span>{formatNum(stats.followersCount)} Pengikut</span>
                   </div>
                 </div>
               </div>
@@ -170,9 +191,8 @@ export default function StoreProfilePage(props: { params: Promise<{ id: string }
             {/* Top Info Section */}
             <div className="p-6 md:p-8 flex flex-col lg:flex-row gap-8 items-start lg:items-center">
               
-              {/* Left: Card Background (Taniga Pine) */}
+              {/* Left: Card Background */}
               <div className="bg-taniga-pine rounded-xl p-6 flex items-center gap-5 w-full lg:w-[400px] shrink-0 text-white relative overflow-hidden shadow-md">
-                {/* Background Pattern */}
                 <div className="absolute top-0 right-0 opacity-10">
                   <svg width="150" height="150" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
@@ -180,18 +200,11 @@ export default function StoreProfilePage(props: { params: Promise<{ id: string }
                 </div>
                 
                 <div className="relative z-10">
-                  <div className="w-20 h-20 bg-white rounded-full flex items-center justify-center border-2 border-white overflow-hidden shrink-0 shadow-sm">
-                    <span className="text-2xl font-bold text-taniga-pine">
-                      {storeNameDisplay.charAt(0).toUpperCase()}
-                    </span>
-                  </div>
-                  <div className="absolute -bottom-2 -left-1 bg-taniga-emerald text-white text-[10px] font-bold px-2 py-0.5 rounded-sm">
-                    Star+
-                  </div>
+                  {renderAvatar("md")}
                 </div>
                 <div className="z-10">
                   <h1 className="text-lg font-bold text-white mb-1">{storeNameDisplay}</h1>
-                  <p className="text-xs text-white/80 mb-3">Aktif {storeData?.lastActive || "5 jam lalu"}</p>
+                  <p className="text-xs text-white/80 mb-3">Aktif {storeData?.lastActive || "baru-baru ini"}</p>
                   <div className="flex gap-2">
                     <button onClick={toggleFavorite} className="flex items-center gap-1.5 px-4 py-1.5 border border-white/40 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-lg transition-colors backdrop-blur-sm">
                       <Plus className="w-3.5 h-3.5" /> {isFavorite ? "Mengikuti" : "Ikuti"}
@@ -209,44 +222,38 @@ export default function StoreProfilePage(props: { params: Promise<{ id: string }
               {/* Right: Store Stats */}
               <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-y-4 gap-x-8 text-sm">
                 <div className="flex items-center gap-2">
-                  <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 002-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg> Produk:</span>
+                  <span className="text-gray-500 w-28">Produk:</span>
                   <span className="font-bold text-taniga-emerald">{formatNum(stats.productsCount)}</span>
                 </div>
-                
                 <div className="flex items-center gap-2">
-                  <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg> Pengikut:</span>
+                  <span className="text-gray-500 w-28">Pengikut:</span>
                   <span className="font-bold text-taniga-emerald">{formatNum(stats.followersCount)}</span>
                 </div>
-                
                 <div className="flex items-center gap-2">
-                  <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg> Mengikuti:</span>
+                  <span className="text-gray-500 w-28">Mengikuti:</span>
                   <span className="font-bold text-taniga-emerald">{formatNum(stats.followingCount)}</span>
                 </div>
-                
                 <div className="flex items-center gap-2">
-                  <span className="text-gray-500 w-28 flex items-center gap-2"><Star className="w-4 h-4" /> Penilaian:</span>
+                  <span className="text-gray-500 w-28">Penilaian:</span>
                   <span className="font-bold text-taniga-emerald">{stats.rating} ({formatNum(stats.ratingCount)} Penilaian)</span>
                 </div>
-                
                 <div className="flex items-center gap-2">
-                  <span className="text-gray-500 w-28 flex items-center gap-2"><MessageCircle className="w-4 h-4" /> Performa Chat:</span>
+                  <span className="text-gray-500 w-28">Performa Chat:</span>
                   <span className="font-bold text-taniga-emerald">{stats.chatPerformance}%</span>
                 </div>
-                
                 <div className="flex items-center gap-2">
-                  <span className="text-gray-500 w-28 flex items-center gap-2"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg> Bergabung:</span>
+                  <span className="text-gray-500 w-28">Bergabung:</span>
                   <span className="font-bold text-taniga-emerald">{stats.joined}</span>
                 </div>
-                
                 <div className="flex items-center gap-2">
-                  <span className="text-gray-500 w-28 flex items-center gap-2"><Star className="w-4 h-4" /> Favorit:</span>
+                  <span className="text-gray-500 w-28">Favorit:</span>
                   <span className="font-bold text-taniga-emerald">{formatNum(stats.favoritesCount)}</span>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Tabs Navigation (Unified for both Mobile and Desktop) */}
+          {/* Tabs Navigation */}
           <div className="bg-white border-b border-gray-100 flex overflow-x-auto hide-scrollbar md:rounded-b-xl shadow-sm">
             {(() => {
               const uniqueCategories = Array.from(new Set(products.map(p => p.category).filter(Boolean)));
@@ -267,15 +274,13 @@ export default function StoreProfilePage(props: { params: Promise<{ id: string }
           {/* Announcement Card (Mobile Only on Halaman Utama) */}
           {activeTab === 'Halaman Utama' && (
             <div className="md:hidden mx-4 mt-4 bg-white p-4 rounded-2xl shadow-sm border border-gray-100 text-sm text-gray-700 leading-relaxed">
-              Tidak ada yang memaksa anda berbelanja ditempat kami <br/>
-              jadilah buyer yang smart dan bijak di <span className="font-bold text-taniga-emerald">{storeNameDisplay}</span>.
-              <button className="text-taniga-emerald font-semibold ml-2">Lihat Semua</button>
+              Selamat datang di toko <span className="font-bold text-taniga-emerald">{storeNameDisplay}</span>. 
+              Temukan produk segar berkualitas langsung dari petani lokal!
             </div>
           )}
 
           {/* Main Content Area */}
           <div className="mt-4 md:mt-6 px-4 md:px-0">
-            {/* The white shape wrapper for the products list on mobile and desktop */}
             <div className="bg-white rounded-3xl md:rounded-none md:bg-transparent shadow-sm md:shadow-none p-4 md:p-0 border border-gray-100 md:border-none">
               
               <h2 className="text-base md:text-lg font-bold text-gray-800 mb-4 capitalize md:uppercase tracking-wide">
@@ -283,56 +288,66 @@ export default function StoreProfilePage(props: { params: Promise<{ id: string }
               </h2>
               
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3 md:gap-4">
-                {filteredProducts.map((product, index) => (
-                  <div 
-                    key={product.id} 
-                    onClick={() => setSelectedProduct(product)}
-                    className="bg-white border-b md:border border-gray-100 md:rounded-xl pb-4 pt-1 md:p-3 shadow-none md:shadow-sm hover:shadow-md md:hover:-translate-y-1 transition-all duration-300 relative group flex flex-row md:flex-col items-start md:items-stretch cursor-pointer gap-4 md:gap-0"
-                  >
-                    {/* TOP Badge (Mobile only, like reference) */}
-                    <div className="md:hidden absolute top-1 left-0 bg-orange-500 text-white text-[10px] font-bold px-1.5 py-1 rounded-br-lg rounded-tl-lg z-10 flex flex-col items-center leading-tight shadow-sm">
-                      <span>TOP</span>
-                      <span className="text-xs">{index + 1}</span>
-                    </div>
-
-                    {product.discount && (
-                      <div className="hidden md:block absolute top-2 left-2 bg-red-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-sm z-10 uppercase">
-                        {product.discount}
+                {filteredProducts.map((product, index) => {
+                  const productImg = product.images?.[0] || product.image;
+                  const isBase64 = productImg?.startsWith("data:");
+                  
+                  return (
+                    <div 
+                      key={product.id} 
+                      onClick={() => setSelectedProduct(product)}
+                      className="bg-white border-b md:border border-gray-100 md:rounded-xl pb-4 pt-1 md:p-3 shadow-none md:shadow-sm hover:shadow-md md:hover:-translate-y-1 transition-all duration-300 relative group flex flex-row md:flex-col items-start md:items-stretch cursor-pointer gap-4 md:gap-0"
+                    >
+                      {/* TOP Badge (Mobile only) */}
+                      <div className="md:hidden absolute top-1 left-0 bg-orange-500 text-white text-[10px] font-bold px-1.5 py-1 rounded-br-lg rounded-tl-lg z-10 flex flex-col items-center leading-tight shadow-sm">
+                        <span>TOP</span>
+                        <span className="text-xs">{index + 1}</span>
                       </div>
-                    )}
-                    
-                    {/* Image */}
-                    <div className="w-24 h-24 md:w-full md:aspect-square bg-gray-50 rounded-xl mb-0 md:mb-3 relative overflow-hidden shrink-0 border border-gray-100/50">
-                      <Image 
-                        src={product.image} 
-                        alt={product.name} 
-                        fill
-                        className="absolute inset-0 object-cover group-hover:scale-110 transition-transform duration-700 ease-out" 
-                      />
-                    </div>
-                    
-                    {/* Content */}
-                    <div className="flex-1 flex flex-col justify-between h-24 md:h-auto py-0.5 md:py-0">
-                      <div>
-                        <h4 className="font-medium md:font-semibold text-sm md:text-xs text-gray-800 leading-tight mb-1 md:mb-1 line-clamp-2">{product.name}</h4>
-                        
-                        {/* Sold tag for mobile (like reference) */}
-                        <div className="md:hidden mt-2 mb-1">
-                          <span className="text-[10px] text-red-500 bg-red-50 px-2 py-0.5 rounded border border-red-100 font-medium">
-                            Terjual/Bulan: {product.sold || 100}
-                          </span>
+
+                      {product.discount && (
+                        <div className="hidden md:block absolute top-2 left-2 bg-red-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-sm z-10 uppercase">
+                          {product.discount}
                         </div>
+                      )}
+                      
+                      {/* Image */}
+                      <div className="w-24 h-24 md:w-full md:aspect-square bg-gray-50 rounded-xl mb-0 md:mb-3 relative overflow-hidden shrink-0 border border-gray-100/50">
+                        {isBase64 ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={productImg} alt={product.name} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 ease-out" />
+                        ) : (
+                          <Image 
+                            src={productImg} 
+                            alt={product.name} 
+                            fill
+                            className="absolute inset-0 object-cover group-hover:scale-110 transition-transform duration-700 ease-out" 
+                          />
+                        )}
                       </div>
                       
-                      <div className="flex items-end justify-between pt-0 md:pt-2 md:mt-2 md:border-t md:border-gray-100 w-full">
-                        <div className="w-full flex md:flex-col items-center md:items-start justify-between">
-                          <span className="block font-bold font-poppins text-sm md:text-sm text-orange-600 md:text-taniga-pine">{product.price}</span>
-                          <span className="hidden md:block text-[10px] text-gray-400">{product.sold} Terjual</span>
+                      {/* Content */}
+                      <div className="flex-1 flex flex-col justify-between h-24 md:h-auto py-0.5 md:py-0">
+                        <div>
+                          <h4 className="font-medium md:font-semibold text-sm md:text-xs text-gray-800 leading-tight mb-1 md:mb-1 line-clamp-2">{product.name}</h4>
+                          
+                          {/* Sold tag for mobile */}
+                          <div className="md:hidden mt-2 mb-1">
+                            <span className="text-[10px] text-red-500 bg-red-50 px-2 py-0.5 rounded border border-red-100 font-medium">
+                              Terjual/Bulan: {product.sold || 0}
+                            </span>
+                          </div>
+                        </div>
+                        
+                        <div className="flex items-end justify-between pt-0 md:pt-2 md:mt-2 md:border-t md:border-gray-100 w-full">
+                          <div className="w-full flex md:flex-col items-center md:items-start justify-between">
+                            <span className="block font-bold font-poppins text-sm md:text-sm text-orange-600 md:text-taniga-pine">{product.price}</span>
+                            <span className="hidden md:block text-[10px] text-gray-400">{product.sold} Terjual</span>
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
                 
                 {filteredProducts.length === 0 && (
                   <div className="col-span-full py-10 flex flex-col items-center justify-center text-center">
