@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { ChevronLeft, Thermometer, Truck, Navigation, AlertTriangle, CheckCircle2 } from "lucide-react";
-import { ref, onValue } from "firebase/database";
-import { rtdb } from "@/lib/firebase";
+import { supabase } from "@/lib/supabase";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 
 // Leaflet map dan ChartJS harus di-load secara dinamis tanpa SSR karena menggunakan API window
@@ -12,7 +12,8 @@ const TelemetryMap = dynamic(() => import("@/components/TelemetryMap"), { ssr: f
 const TelemetryChart = dynamic(() => import("@/components/TelemetryChart"), { ssr: false });
 
 export default function TrackingPage() {
-  const DEVICE_ID = "ESP32_TANIGA_001"; // Simulasi untuk pesanan saat ini
+  const params = useParams();
+  const orderId = params.orderId as string;
 
   // State untuk Realtime DB
   const [currentTemp, setCurrentTemp] = useState<number>(0);
@@ -26,43 +27,91 @@ export default function TrackingPage() {
   const [timeHistory, setTimeHistory] = useState<string[]>([]);
 
   useEffect(() => {
-    const telemetryRef = ref(rtdb, `telemetry/${DEVICE_ID}`);
-    
-    const unsubscribe = onValue(telemetryRef, (snapshot) => {
-      if (snapshot.exists()) {
-        const data = snapshot.val();
-        
-        setCurrentTemp(data.temp);
-        setCurrentLat(data.lat);
-        setCurrentLng(data.lng);
+    let activeChannel: any = null;
+
+    const setupTelemetry = async () => {
+      // 1. Fetch order details to get iot_device_id
+      const { data: orderData, error: orderErr } = await supabase
+        .from("orders")
+        .select("iot_device_id")
+        .eq("id", orderId)
+        .single();
+      
+      const deviceId = (!orderErr && orderData?.iot_device_id) 
+        ? orderData.iot_device_id 
+        : "ESP32_TANIGA_001"; // fallback
+
+      // 2. Fetch history of telemetry for this device
+      const { data: telemetryData, error: telemetryErr } = await supabase
+        .from("telemetry")
+        .select("lat, lng, temp, timestamp")
+        .eq("device_id", deviceId)
+        .order("timestamp", { ascending: true })
+        .limit(10);
+      
+      if (!telemetryErr && telemetryData && telemetryData.length > 0) {
+        const lastEl = telemetryData[telemetryData.length - 1];
+        setCurrentTemp(Number(lastEl.temp));
+        setCurrentLat(Number(lastEl.lat));
+        setCurrentLng(Number(lastEl.lng));
         setIsLive(true);
         
-        // Format Waktu
-        const date = new Date(data.timestamp || Date.now());
+        const date = new Date(lastEl.timestamp || Date.now());
         const timeStr = date.toLocaleTimeString("id-ID", { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         setLastUpdate(timeStr);
 
-        // Update historis chart (Maksimal 10 titik terakhir)
-        setTempHistory(prev => {
-          const newArr = [...prev, data.temp];
-          if (newArr.length > 10) return newArr.slice(newArr.length - 10);
-          return newArr;
-        });
-        setTimeHistory(prev => {
-          const newArr = [...prev, timeStr];
-          if (newArr.length > 10) return newArr.slice(newArr.length - 10);
-          return newArr;
-        });
-
-      } else {
-        setIsLive(false);
+        setTempHistory(telemetryData.map((d: any) => Number(d.temp)));
+        setTimeHistory(telemetryData.map((d: any) => {
+          const dt = new Date(d.timestamp);
+          return dt.toLocaleTimeString("id-ID", { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }));
       }
-    });
+
+      // 3. Listen to inserts in public:telemetry table
+      activeChannel = supabase
+        .channel(`public:telemetry:device_id=eq.${deviceId}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "INSERT",
+            schema: "public",
+            table: "telemetry",
+            filter: `device_id=eq.${deviceId}`,
+          },
+          (payload: any) => {
+            const newT = payload.new;
+            setCurrentTemp(Number(newT.temp));
+            setCurrentLat(Number(newT.lat));
+            setCurrentLng(Number(newT.lng));
+            setIsLive(true);
+
+            const date = new Date(newT.timestamp || Date.now());
+            const timeStr = date.toLocaleTimeString("id-ID", { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            setLastUpdate(timeStr);
+
+            setTempHistory(prev => {
+              const newArr = [...prev, Number(newT.temp)];
+              if (newArr.length > 10) return newArr.slice(newArr.length - 10);
+              return newArr;
+            });
+            setTimeHistory(prev => {
+              const newArr = [...prev, timeStr];
+              if (newArr.length > 10) return newArr.slice(newArr.length - 10);
+              return newArr;
+            });
+          }
+        )
+        .subscribe();
+    };
+
+    setupTelemetry();
 
     return () => {
-      unsubscribe();
+      if (activeChannel) {
+        supabase.removeChannel(activeChannel);
+      }
     };
-  }, []);
+  }, [orderId]);
 
   const isWarning = currentTemp >= 18;
 

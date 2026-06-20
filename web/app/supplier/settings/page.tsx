@@ -1,9 +1,8 @@
 "use client";
 
-import { Save, Store, User, Phone, MapPin, Camera, Loader2, X } from "lucide-react";
+import { Save, Store, User, Phone, MapPin, Camera, Loader2, X, Sparkles } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
-import { doc, getDoc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { supabase } from "@/lib/supabase";
 import { useAuthStore } from "@/store/authStore";
 import { compressImageToBase64 } from "@/lib/resilience";
 import { useToast } from "@/components/ToastProvider";
@@ -11,7 +10,7 @@ import { useToast } from "@/components/ToastProvider";
 export default function SupplierSettings() {
   const { user } = useAuthStore();
   const { showToast } = useToast();
-  const [storeName, setStoreName] = useState("Memuat...");
+  const [storeName, setStoreName] = useState("Koperasi Anda");
   const [picName, setPicName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
@@ -23,14 +22,18 @@ export default function SupplierSettings() {
   useEffect(() => {
     const fetchSettings = async () => {
       if (user) {
-        const docSnap = await getDoc(doc(db, "users", user.uid));
-        if (docSnap.exists()) {
-          const data = docSnap.data();
-          setStoreName(data.storeName || "Belum Diatur");
-          setPicName(data.picName || user.displayName || "");
+        const { data, error } = await supabase
+          .from("users")
+          .select("*")
+          .eq("id", user.id)
+          .single();
+        
+        if (!error && data) {
+          setStoreName(data.store_name || "Koperasi Anda");
+          setPicName(data.pic_name || data.name || "");
           setPhone(data.phone || "");
-          setAddress(data.address || "");
-          setProfileImage(data.profileImage || "");
+          setAddress(data.address?.address || data.address || "");
+          setProfileImage(data.profile_image || "");
         }
       }
     };
@@ -46,9 +49,13 @@ export default function SupplierSettings() {
       const base64 = await compressImageToBase64(file, 400, 0.7);
       setProfileImage(base64);
       
-      // Auto-save profile image immediately
       if (user) {
-        await updateDoc(doc(db, "users", user.uid), { profileImage: base64 });
+        const { error } = await supabase
+          .from("users")
+          .update({ profile_image: base64 })
+          .eq("id", user.id);
+        
+        if (error) throw error;
         showToast("Foto profil berhasil diperbarui!", "success");
       }
     } catch (error) {
@@ -62,8 +69,13 @@ export default function SupplierSettings() {
   const removePhoto = async () => {
     setProfileImage("");
     if (user) {
-      await updateDoc(doc(db, "users", user.uid), { profileImage: "" });
-      showToast("Foto profil dihapus.", "success");
+      const { error } = await supabase
+        .from("users")
+        .update({ profile_image: "" })
+        .eq("id", user.id);
+      
+      if (error) throw error;
+      showToast("Foto profil berhasil dihapus.", "success");
     }
   };
 
@@ -71,11 +83,17 @@ export default function SupplierSettings() {
     if (!user) return;
     setIsSaving(true);
     try {
-      await updateDoc(doc(db, "users", user.uid), {
-        picName,
-        phone,
-        address,
-      });
+      const { error } = await supabase
+        .from("users")
+        .update({
+          store_name: storeName,
+          pic_name: picName,
+          phone: phone,
+          address: address, // update simple text or JSON
+        })
+        .eq("id", user.id);
+      
+      if (error) throw error;
       showToast("Pengaturan toko berhasil disimpan!", "success");
     } catch (error) {
       showToast("Gagal menyimpan pengaturan.", "error");
@@ -86,37 +104,32 @@ export default function SupplierSettings() {
   };
 
   return (
-    <div className="p-4 md:p-10 max-w-4xl mx-auto w-full">
-      <div className="mb-8">
-        <h2 className="text-2xl font-bold font-poppins text-gray-800">Pengaturan Toko</h2>
-        <p className="text-sm text-gray-500 mt-1">Kelola informasi profil Koperasi/Supplier Anda.</p>
+    <div className="p-4 md:p-10 max-w-4xl mx-auto w-full space-y-8 animate-in fade-in duration-300">
+      <div className="border-b border-gray-100 pb-4">
+        <h2 className="text-2xl font-extrabold font-poppins text-gray-800 tracking-tight">Pengaturan Toko</h2>
+        <p className="text-xs md:text-sm text-gray-400 font-semibold mt-1">Kelola identitas profil Koperasi/Supplier B2B Anda.</p>
       </div>
 
       {/* Profile Photo Section */}
-      <div className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden mb-6">
-        <div className="p-6 border-b border-gray-100 bg-gray-50 flex items-center gap-3">
-          <div className="w-10 h-10 bg-taniga-mint text-taniga-emerald rounded-full flex items-center justify-center">
+      <div className="bg-white rounded-[32px] shadow-sm border border-gray-100 overflow-hidden">
+        <div className="p-6 border-b border-gray-50 bg-gray-50/50 flex items-center gap-3">
+          <div className="w-10 h-10 bg-taniga-mint text-taniga-emerald rounded-2xl flex items-center justify-center">
             <Camera className="w-5 h-5" />
           </div>
-          <h3 className="font-bold text-gray-800">Foto Profil Toko</h3>
+          <h3 className="font-extrabold text-gray-800 text-sm">Foto Profil Toko</h3>
         </div>
         
         <div className="p-6 flex flex-col sm:flex-row items-center gap-6">
           <div className="relative group">
-            <div className="w-28 h-28 rounded-full overflow-hidden bg-gray-100 border-4 border-white shadow-lg flex items-center justify-center">
+            <div className="w-28 h-28 rounded-full overflow-hidden bg-gray-50 border-4 border-white shadow-md flex items-center justify-center relative">
               {profileImage ? (
-                profileImage.startsWith("data:") ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={profileImage} alt="Foto Profil" className="w-full h-full object-cover" />
-                ) : (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={profileImage} alt="Foto Profil" className="w-full h-full object-cover" />
-                )
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={profileImage} alt="Foto Profil" className="w-full h-full object-cover" />
               ) : (
-                <Store className="w-12 h-12 text-gray-300" />
+                <Store className="w-10 h-10 text-gray-300" />
               )}
             </div>
-            <label className="absolute bottom-0 right-0 w-9 h-9 bg-taniga-emerald text-white rounded-full flex items-center justify-center cursor-pointer hover:bg-taniga-pine transition-colors shadow-md border-2 border-white">
+            <label className="absolute bottom-0 right-0 w-9 h-9 bg-taniga-emerald text-white rounded-full flex items-center justify-center cursor-pointer hover:bg-taniga-pine transition-all shadow-md border-2 border-white active:scale-90">
               <input 
                 ref={fileInputRef}
                 type="file" 
@@ -131,17 +144,20 @@ export default function SupplierSettings() {
               )}
             </label>
           </div>
-          <div className="text-center sm:text-left">
-            <h4 className="font-bold text-gray-800 text-sm">{storeName}</h4>
-            <p className="text-xs text-gray-500 mt-1">Upload foto profil toko Anda. Foto akan ditampilkan di halaman pembeli.</p>
-            <div className="flex gap-2 mt-3 justify-center sm:justify-start">
-              <label className="px-4 py-2 bg-taniga-mint text-taniga-pine text-xs font-bold rounded-lg hover:bg-taniga-emerald hover:text-white transition-colors cursor-pointer">
+          <div className="text-center sm:text-left space-y-1">
+            <h4 className="font-extrabold text-gray-800 text-base flex items-center gap-1.5 justify-center sm:justify-start">
+              <Sparkles className="w-4 h-4 text-taniga-emerald animate-pulse" />
+              {storeName}
+            </h4>
+            <p className="text-xs text-gray-400 font-semibold max-w-sm">Ukuran foto disarankan 400x400 piksel. Foto ini akan muncul di etalase toko Koperasi Anda di layar Buyer.</p>
+            <div className="flex gap-2 mt-4 justify-center sm:justify-start pt-1">
+              <label className="px-4 py-2 bg-taniga-mint text-taniga-pine text-xs font-black rounded-xl hover:bg-taniga-emerald hover:text-white transition-all cursor-pointer">
                 <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoUpload} className="hidden" />
-                Ganti Foto
+                Unggah Foto
               </label>
               {profileImage && (
-                <button onClick={removePhoto} className="px-4 py-2 bg-gray-100 text-gray-500 text-xs font-bold rounded-lg hover:bg-red-50 hover:text-red-500 transition-colors flex items-center gap-1">
-                  <X className="w-3 h-3" /> Hapus
+                <button onClick={removePhoto} className="px-4 py-2 bg-gray-50 text-gray-500 text-xs font-black rounded-xl hover:bg-red-50 hover:text-red-500 transition-all flex items-center gap-1">
+                  <X className="w-3.5 h-3.5" /> Hapus
                 </button>
               )}
             </div>
@@ -149,70 +165,94 @@ export default function SupplierSettings() {
         </div>
       </div>
 
-      {/* Business Profile Section */}
-      <div className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="p-6 border-b border-gray-100 bg-gray-50 flex items-center gap-3">
-          <div className="w-10 h-10 bg-taniga-mint text-taniga-emerald rounded-full flex items-center justify-center">
+      {/* Store Info Form */}
+      <div className="bg-white rounded-[32px] shadow-sm border border-gray-100 overflow-hidden">
+        <div className="p-6 border-b border-gray-50 bg-gray-50/50 flex items-center gap-3">
+          <div className="w-10 h-10 bg-taniga-mint text-taniga-emerald rounded-2xl flex items-center justify-center">
             <Store className="w-5 h-5" />
           </div>
-          <h3 className="font-bold text-gray-800">Profil Bisnis</h3>
+          <h3 className="font-extrabold text-gray-800 text-sm">Informasi Koperasi & Toko</h3>
         </div>
         
         <div className="p-6 space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
-              <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-2 flex items-center gap-2">
-                <Store className="w-3.5 h-3.5" /> Nama Toko / Koperasi
-              </label>
+              <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-1.5">Nama Koperasi / Usaha</label>
               <input 
                 type="text" 
-                value={storeName} 
-                disabled
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm text-gray-500 font-medium cursor-not-allowed" 
-              />
-              <p className="text-[10px] text-gray-400 mt-1">Nama telah diverifikasi oleh sistem KYC dan tidak dapat diubah.</p>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-2 flex items-center gap-2">
-                <User className="w-3.5 h-3.5" /> Nama Penanggung Jawab
-              </label>
-              <input 
-                type="text" 
-                value={picName}
-                onChange={(e) => setPicName(e.target.value)}
-                className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-taniga-mint focus:border-taniga-emerald outline-none transition-all" 
+                value={storeName}
+                onChange={(e) => setStoreName(e.target.value)}
+                placeholder="Misal: Koperasi Tani Makmur Sejahtera"
+                className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-taniga-emerald/20 focus:border-taniga-emerald focus:bg-white transition-all font-bold text-gray-700"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-2 flex items-center gap-2">
-                <Phone className="w-3.5 h-3.5" /> Nomor Telepon / WA
-              </label>
-              <input 
-                type="text" 
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-taniga-mint focus:border-taniga-emerald outline-none transition-all" 
-              />
-            </div>
-            <div className="md:col-span-2">
-              <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-2 flex items-center gap-2">
-                <MapPin className="w-3.5 h-3.5" /> Alamat Lengkap Operasional
-              </label>
-              <textarea 
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm h-24 resize-none focus:ring-2 focus:ring-taniga-mint focus:border-taniga-emerald outline-none transition-all" 
-              />
+              <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-1.5">Nama Penanggung Jawab (PIC)</label>
+              <div className="relative">
+                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-gray-400">
+                  <User className="w-4 h-4" />
+                </span>
+                <input 
+                  type="text" 
+                  value={picName}
+                  onChange={(e) => setPicName(e.target.value)}
+                  placeholder="Nama Lengkap"
+                  className="w-full pl-10 pr-4 py-3 bg-gray-50 border border-gray-100 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-taniga-emerald/20 focus:border-taniga-emerald focus:bg-white transition-all font-bold text-gray-700"
+                />
+              </div>
             </div>
           </div>
 
-          <div className="pt-6 border-t border-gray-100 flex justify-end">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div>
+              <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-1.5">No. Handphone Koperasi</label>
+              <div className="relative">
+                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-gray-400">
+                  <Phone className="w-4 h-4" />
+                </span>
+                <input 
+                  type="text" 
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="08123456789"
+                  className="w-full pl-10 pr-4 py-3 bg-gray-50 border border-gray-100 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-taniga-emerald/20 focus:border-taniga-emerald focus:bg-white transition-all font-bold text-gray-700"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-1.5">Alamat Koperasi (Gudang/Kantor)</label>
+              <div className="relative">
+                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-gray-400">
+                  <MapPin className="w-4 h-4" />
+                </span>
+                <input 
+                  type="text" 
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="Nama jalan, RT/RW, Kecamatan, Kota"
+                  className="w-full pl-10 pr-4 py-3 bg-gray-50 border border-gray-100 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-taniga-emerald/20 focus:border-taniga-emerald focus:bg-white transition-all font-bold text-gray-700"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-gray-50 flex justify-end">
             <button 
-              onClick={handleSave} 
+              onClick={handleSave}
               disabled={isSaving}
-              className="bg-taniga-emerald text-white px-6 py-3 rounded-xl font-bold text-sm hover:bg-taniga-pine active:scale-95 transition-all shadow-md shadow-taniga-emerald/20 flex items-center gap-2 disabled:opacity-50"
+              className="bg-gradient-to-r from-taniga-emerald to-emerald-600 text-white px-6 py-3.5 rounded-2xl text-xs font-bold shadow-lg shadow-emerald-500/20 hover:shadow-xl hover:shadow-emerald-500/30 hover:brightness-105 active:scale-95 transition-all flex items-center gap-2"
             >
-              <Save className="w-4 h-4" /> {isSaving ? "Menyimpan..." : "Simpan Perubahan"}
+              {isSaving ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Menyimpan...
+                </>
+              ) : (
+                <>
+                  <Save className="w-4 h-4" />
+                  Simpan Perubahan
+                </>
+              )}
             </button>
           </div>
         </div>

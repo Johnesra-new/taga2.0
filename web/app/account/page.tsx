@@ -8,8 +8,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { doc, getDoc, updateDoc, collection, onSnapshot, setDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { supabase } from "@/lib/supabase";
 import { useToast } from "@/components/ToastProvider";
 import ProductDetailModal from "@/components/ProductDetailModal";
 
@@ -40,42 +39,111 @@ export default function Account() {
   useEffect(() => {
     if (user) {
       const fetchUserData = async () => {
-        const docSnap = await getDoc(doc(db, "users", user.uid));
-        if (docSnap.exists()) {
-          const data = docSnap.data();
+        const { data, error } = await supabase
+          .from("users")
+          .select("*")
+          .eq("id", user.id)
+          .single();
+        if (!error && data) {
+          const addrText = (data.address && typeof data.address === 'object' && 'text' in data.address) 
+            ? (data.address as any).text 
+            : (data.address || "");
           setProfileData({
-            name: data.name || user.displayName || "Pengguna Taniga",
-            address: data.address || ""
+            name: data.name || user.email || "Pengguna Taniga",
+            address: addrText
           });
         }
       };
       fetchUserData();
 
-      // Subscribe realtime ke koleksi favorites
-      const unsubscribeFavorites = onSnapshot(collection(db, `users/${user.uid}/favorites`), (snapshot) => {
-        const stores: any[] = [];
-        snapshot.forEach((doc) => {
-          stores.push({ id: doc.id, ...doc.data() });
-        });
-        setFavoriteStores(stores);
-      });
+      // Fetch favorites
+      const fetchFavorites = async () => {
+        const { data, error } = await supabase
+          .from("favorites")
+          .select(`
+            supplier_id,
+            added_at,
+            users:supplier_id (
+              name,
+              profile_image
+            )
+          `)
+          .eq("user_id", user.id);
+        
+        if (!error && data) {
+          const stores = data.map((fav: any) => ({
+            id: fav.supplier_id,
+            supplierId: fav.supplier_id,
+            supplierName: fav.users?.name || "Koperasi Tani Makmur",
+            profileImage: fav.users?.profile_image || "",
+            addedAt: fav.added_at,
+          }));
+          setFavoriteStores(stores);
+        }
+      };
+      fetchFavorites();
 
-      // Ambil rekomendasi produk secara real-time
-      const unsubscribeProducts = onSnapshot(collection(db, "products"), (snapshot) => {
-        const products: any[] = [];
-        snapshot.forEach((doc) => {
-          if (doc.data().isActive !== false) {
-            products.push({ id: doc.id, ...doc.data() });
+      // Subscribe to favorites changes
+      const channelFavorites = supabase
+        .channel(`public:favorites:user_id=eq.${user.id}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "favorites",
+            filter: `user_id=eq.${user.id}`,
+          },
+          () => {
+            fetchFavorites();
           }
-        });
-        // Shuffle array and take 4 for recommendations
-        const shuffled = products.sort(() => 0.5 - Math.random()).slice(0, 4);
-        setRecommendedProducts(shuffled);
-      });
+        )
+        .subscribe();
+
+      // Fetch products recommendations
+      const fetchProducts = async () => {
+        const { data, error } = await supabase
+          .from("products")
+          .select("*")
+          .limit(20);
+        
+        if (!error && data) {
+          const mapped = data.map((p: any) => ({
+            id: p.id,
+            name: p.name,
+            price: p.price,
+            stock: p.stock,
+            images: p.images,
+            image: p.images?.[0] || "",
+            category: p.category,
+            weight: p.weight,
+            supplierId: p.supplier_id,
+          }));
+          const shuffled = mapped.sort(() => 0.5 - Math.random()).slice(0, 4);
+          setRecommendedProducts(shuffled);
+        }
+      };
+      fetchProducts();
+
+      // Subscribe to products changes
+      const channelProducts = supabase
+        .channel(`public:products_rec`)
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "products",
+          },
+          () => {
+            fetchProducts();
+          }
+        )
+        .subscribe();
 
       return () => {
-        unsubscribeFavorites();
-        unsubscribeProducts();
+        supabase.removeChannel(channelFavorites);
+        supabase.removeChannel(channelProducts);
       };
     }
   }, [user]);
@@ -85,10 +153,15 @@ export default function Account() {
     if (!user) return;
     setIsSavingProfile(true);
     try {
-      await updateDoc(doc(db, "users", user.uid), {
-        name: profileData.name,
-        address: profileData.address
-      });
+      const { error } = await supabase
+        .from("users")
+        .update({
+          name: profileData.name,
+          address: { text: profileData.address }
+        })
+        .eq("id", user.id);
+      
+      if (error) throw error;
       showToast("Profil berhasil diperbarui!", "success");
       setShowEditProfile(false);
     } catch (error) {
@@ -144,7 +217,7 @@ export default function Account() {
               <UserCircle className="w-16 h-16 text-white" />
             </div>
             <div className="text-center md:text-left">
-              <h2 className="text-2xl md:text-3xl font-bold font-poppins text-white tracking-tight">{profileData.name || user.displayName || "Pengguna Taniga"}</h2>
+              <h2 className="text-2xl md:text-3xl font-bold font-poppins text-white tracking-tight">{profileData.name || user.user_metadata?.full_name || user.email || "Pengguna Taniga"}</h2>
               <p className="text-sm text-white/80 mt-1">{user.email}</p>
               <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 bg-taniga-mint text-taniga-pine text-[10px] md:text-xs font-bold rounded-full uppercase tracking-wider shadow-sm">
                 <ShieldCheck className="w-3 h-3" /> Akun Terverifikasi ({role})
@@ -234,21 +307,30 @@ export default function Account() {
                     const npwpUrl = await compressImageToBase64(npwpFile);
                     const storeUrl = await compressImageToBase64(storeFile);
 
-                    await setDoc(doc(db, "kyc_submissions", user.uid), {
-                      uid: user.uid,
-                      status: "PENDING",
-                      businessName: kycBusinessName,
-                      address: kycAddress,
-                      npwpNumber: kycNpwp,
-                      lat: kycLocation.lat,
-                      lng: kycLocation.lng,
-                      ktpUrl,
-                      npwpUrl,
-                      storeUrl,
-                      userName: user.displayName || profileData.name || "User",
-                      userEmail: user.email,
-                      submittedAt: new Date().toISOString(),
-                    });
+                    const { error: kycError } = await supabase
+                      .from("kyc_documents")
+                      .insert({
+                        id: user.id,
+                        business_name: kycBusinessName,
+                        id_card_url: ktpUrl,
+                        npwp_url: npwpUrl,
+                        status: "PENDING",
+                      });
+                    if (kycError) throw kycError;
+
+                    const { error: userError } = await supabase
+                      .from("users")
+                      .update({
+                        store_name: kycBusinessName,
+                        profile_image: storeUrl,
+                        address: {
+                          text: kycAddress,
+                          lat: kycLocation.lat,
+                          lng: kycLocation.lng,
+                        }
+                      })
+                      .eq("id", user.id);
+                    if (userError) throw userError;
                     showToast("Pengajuan berhasil dikirim. Tunggu 3x24 jam untuk diverifikasi dan bisa diakses.", "success");
                     setShowKycForm(false);
                   }

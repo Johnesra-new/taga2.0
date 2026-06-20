@@ -3,8 +3,7 @@
 import { Truck, MapPin, Plus, X, Loader2, Wifi, WifiOff, Search } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import { collection, onSnapshot, addDoc, deleteDoc, doc, serverTimestamp } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { supabase } from "@/lib/supabase";
 
 const TelemetryMap = dynamic(() => import("@/components/TelemetryMap"), { ssr: false });
 const LocationPickerMap = dynamic(() => import("@/components/LocationPickerMap"), { ssr: false });
@@ -34,18 +33,48 @@ export default function DevFleet() {
   });
 
   useEffect(() => {
-    const unsubscribe = onSnapshot(
-      collection(db, "esp_devices"),
-      (snap) => {
-        const devices: EspDevice[] = [];
-        snap.forEach((doc) => {
-          devices.push({ id: doc.id, ...doc.data() } as EspDevice);
-        });
+    const fetchDevices = async () => {
+      const { data, error } = await supabase
+        .from("esp_devices")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (error) {
+        console.error("Gagal memuat perangkat:", error.message);
+      } else if (data) {
+        const devices: EspDevice[] = data.map((d: any) => ({
+          id: d.id,
+          deviceName: d.device_name,
+          deviceId: d.device_id,
+          location: d.location,
+          lat: Number(d.lat),
+          lng: Number(d.lng),
+          status: d.status,
+          createdAt: d.created_at,
+        }));
         setEspDevices(devices);
-      },
-      (error) => console.log("esp_devices error:", error.message)
-    );
-    return () => unsubscribe();
+      }
+    };
+
+    fetchDevices();
+
+    const channel = supabase
+      .channel("public:esp_devices_fleet")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "esp_devices",
+        },
+        () => {
+          fetchDevices();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, []);
 
   const handleAddDevice = async () => {
@@ -55,15 +84,17 @@ export default function DevFleet() {
     }
     setIsAdding(true);
     try {
-      await addDoc(collection(db, "esp_devices"), {
-        deviceName: newDevice.deviceName.trim(),
-        deviceId: newDevice.deviceId.trim(),
-        location: newDevice.location.trim(),
-        lat: newDevice.lat,
-        lng: newDevice.lng,
-        status: "offline",
-        createdAt: serverTimestamp(),
-      });
+      const { error } = await supabase
+        .from("esp_devices")
+        .insert({
+          device_name: newDevice.deviceName.trim(),
+          device_id: newDevice.deviceId.trim(),
+          location: newDevice.location.trim(),
+          lat: newDevice.lat,
+          lng: newDevice.lng,
+          status: "offline",
+        });
+      if (error) throw error;
       setNewDevice({ deviceName: "", deviceId: "", location: "", lat: -7.9778, lng: 112.6349 });
       setShowAddDevice(false);
     } catch (error: any) {
@@ -75,7 +106,15 @@ export default function DevFleet() {
 
   const handleDeleteDevice = async (deviceDocId: string) => {
     if (!confirm("Hapus perangkat ini?")) return;
-    try { await deleteDoc(doc(db, "esp_devices", deviceDocId)); } catch { alert("Gagal menghapus."); }
+    try {
+      const { error } = await supabase
+        .from("esp_devices")
+        .delete()
+        .eq("id", deviceDocId);
+      if (error) throw error;
+    } catch {
+      alert("Gagal menghapus.");
+    }
   };
 
   const onlineCount = espDevices.filter(d => d.status === "online").length;

@@ -64,7 +64,7 @@ export default function DevLayout({ children }: { children: React.ReactNode }) {
               {user?.email?.[0] || "A"}
             </div>
             <div className="text-sm overflow-hidden">
-              <p className="font-bold truncate text-white">{user?.displayName || "System Admin"}</p>
+              <p className="font-bold truncate text-white">{user?.user_metadata?.full_name || user?.email || "System Admin"}</p>
               <p className="text-[10px] text-gray-300 truncate">{user?.email || "admin@taniga.com"}</p>
             </div>
           </div>

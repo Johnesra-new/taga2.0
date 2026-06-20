@@ -1,10 +1,9 @@
 "use client";
 
-import { MessageSquare } from "lucide-react";
+import { MessageSquare, ChevronRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
-import { collection, query, where, onSnapshot } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { supabase } from "@/lib/supabase";
 import { useAuthStore } from "@/store/authStore";
 
 export default function SupplierMessages() {
@@ -13,51 +12,84 @@ export default function SupplierMessages() {
   const [chats, setChats] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const fetchChats = async () => {
     if (!user) {
       setLoading(false);
       return;
     }
-    const q = query(collection(db, "chats"), where("participants", "array-contains", user.uid));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const fetchedChats: any[] = [];
-      snapshot.forEach((doc) => {
-        const data = doc.data();
-        // Hanya tampilkan jika user adalah supplier di chat ini
-        if (data.supplierId === user.uid) {
-          fetchedChats.push({ id: doc.id, ...data });
-        }
-      });
-      // Sort by updatedAt descending
-      fetchedChats.sort((a, b) => (b.updatedAt?.toMillis?.() || 0) - (a.updatedAt?.toMillis?.() || 0));
-      setChats(fetchedChats);
+    try {
+      const { data, error } = await supabase
+        .from("chat_rooms")
+        .select("*")
+        .eq("supplier_id", user.id);
+      
+      if (!error && data) {
+        const sortedChats = data.sort(
+          (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+        );
+        setChats(sortedChats);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
       setLoading(false);
-    });
-    return () => unsubscribe();
+    }
+  };
+
+  useEffect(() => {
+    if (user) {
+      fetchChats();
+
+      const channel = supabase
+        .channel(`public:supplier_chats_list:${user.id}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "chat_rooms",
+            filter: `supplier_id=eq.${user.id}`,
+          },
+          () => {
+            fetchChats();
+          }
+        )
+        .subscribe();
+
+      return () => {
+        supabase.removeChannel(channel);
+      };
+    } else {
+      setLoading(false);
+    }
   }, [user]);
 
   return (
-    <div className="bg-gray-50 min-h-[calc(100vh-64px)] md:min-h-screen">
-      <div className="bg-white/90 backdrop-blur-md sticky top-0 z-30 px-4 md:px-8 pt-6 pb-4 shadow-sm border-b border-gray-100 flex items-center gap-4">
-        <h1 className="text-xl md:text-2xl font-bold font-poppins text-gray-800">Pesan Masuk Pembeli</h1>
+    <div className="bg-gray-50 min-h-[calc(100vh-64px)] space-y-6 pb-20 animate-in fade-in duration-300">
+      {/* Header */}
+      <div className="bg-white border-b border-gray-100 px-4 md:px-8 py-5 shadow-sm">
+        <h1 className="text-xl md:text-2xl font-extrabold font-poppins text-gray-800 tracking-tight">Pesan Masuk Pembeli</h1>
+        <p className="text-xs text-gray-400 font-semibold mt-1">Kelola jalur komunikasi B2B dengan pelanggan Anda.</p>
       </div>
 
-      <div className="p-4 md:p-8 max-w-4xl mx-auto">
+      <div className="p-4 md:p-8 max-w-4xl mx-auto w-full">
         {!user ? (
-          <div className="flex flex-col items-center mt-10">
-            <p className="text-gray-500 mb-4">Silakan login untuk melihat pesan</p>
+          <div className="text-center py-10">
+            <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Silakan masuk untuk melihat pesan.</p>
           </div>
         ) : loading ? (
-          <div className="text-center text-gray-500 mt-10">Memuat pesan...</div>
+          <div className="text-center py-10 text-xs text-gray-400 font-bold uppercase tracking-wider animate-pulse">Memuat pesan masuk...</div>
         ) : chats.length === 0 ? (
-          <div className="flex flex-col items-center justify-center min-h-[50vh] text-center bg-white rounded-3xl border border-gray-100 p-8">
-            <div className="w-20 h-20 bg-taniga-mint text-taniga-emerald rounded-full flex items-center justify-center mb-6 shadow-sm">
-              <MessageSquare className="w-10 h-10" />
+          <div className="flex flex-col items-center justify-center min-h-[50vh] text-center bg-white rounded-[32px] border border-gray-100 p-8 shadow-sm space-y-4">
+            <div className="w-16 h-16 bg-taniga-mint text-taniga-emerald rounded-full flex items-center justify-center shadow-inner border border-emerald-500/10">
+              <MessageSquare className="w-8 h-8 text-taniga-emerald animate-pulse" />
             </div>
-            <h2 className="text-xl font-bold font-poppins text-gray-800 mb-2">Belum Ada Pesan Masuk</h2>
-            <p className="text-gray-500 max-w-sm mx-auto text-sm">
-              Pesan dari pembeli terkait produk dan pesanan B2B Anda akan muncul di sini.
-            </p>
+            <div className="space-y-1.5">
+              <h2 className="text-base font-extrabold text-gray-800">Belum Ada Percakapan</h2>
+              <p className="text-xs text-gray-400 font-semibold max-w-xs leading-relaxed">
+                Pesan atau tanya jawab dari calon pembeli produk pertanian Anda akan terkumpul di sini.
+              </p>
+            </div>
           </div>
         ) : (
           <div className="space-y-3">
@@ -65,17 +97,17 @@ export default function SupplierMessages() {
               <div 
                 key={chat.id} 
                 onClick={() => router.push(`/messages/${chat.id}`)}
-                className="flex items-center gap-4 p-5 bg-white border border-gray-100 rounded-2xl hover:shadow-md hover:border-taniga-emerald/30 transition-all cursor-pointer group"
+                className="flex items-center gap-4 p-4 bg-white border border-gray-100 rounded-[22px] hover:shadow-lg hover:shadow-emerald-950/[0.01] hover:-translate-y-0.5 transition-all duration-300 cursor-pointer group shadow-sm"
               >
-                <div className="w-14 h-14 rounded-full bg-taniga-pine flex items-center justify-center text-white font-bold text-xl shrink-0 group-hover:scale-105 transition-transform">
-                  {chat.userName?.charAt(0) || "P"}
+                <div className="w-12 h-12 rounded-2xl bg-taniga-pine text-white flex items-center justify-center font-black text-lg shrink-0 shadow-sm">
+                  {chat.buyer_name?.charAt(0) || "P"}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <h3 className="font-bold text-gray-800 text-base mb-1 truncate">{chat.userName || "Pembeli"}</h3>
-                  <p className="text-sm text-gray-500 truncate">{chat.lastMessage || "Memulai percakapan..."}</p>
+                  <h3 className="font-extrabold text-sm text-gray-800 truncate">{chat.buyer_name || "Pembeli"}</h3>
+                  <p className="text-xs text-gray-400 font-medium truncate mt-0.5">{chat.last_message || "Memulai percakapan..."}</p>
                 </div>
-                <div className="text-xs text-gray-400 font-medium shrink-0">
-                  {chat.updatedAt?.toDate ? new Date(chat.updatedAt.toDate()).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : ""}
+                <div className="text-[10px] text-gray-400 font-bold uppercase tracking-wider shrink-0 self-start pt-1">
+                  {chat.updated_at ? new Date(chat.updated_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : ""}
                 </div>
               </div>
             ))}

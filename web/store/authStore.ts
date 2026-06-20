@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { User } from "firebase/auth";
+import { User } from "@supabase/supabase-js";
 
 export type Role = "buyer" | "supplier" | "developer" | "admin" | "dev" | null;
 

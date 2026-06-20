@@ -6,8 +6,7 @@ import dynamic from "next/dynamic";
 import Image from "next/image";
 import TelemetryChart from "@/components/TelemetryChart";
 import { useState, useEffect } from "react";
-import { collection, query, where, onSnapshot, doc, updateDoc, increment } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { supabase } from "@/lib/supabase";
 import { useAuthStore } from "@/store/authStore";
 import { useRouter } from "next/navigation";
 import { getOrCreateChat } from "@/lib/chat";
@@ -26,16 +25,59 @@ export default function Orders() {
 
   useEffect(() => {
     if (user) {
-      const q = query(collection(db, "orders"), where("userId", "==", user.uid));
-      const unsubscribe = onSnapshot(q, (snapshot) => {
-        const fetchedOrders: any[] = [];
-        snapshot.forEach((doc) => {
-          fetchedOrders.push({ id: doc.id, ...doc.data() });
-        });
-        setOrders(fetchedOrders);
+      const fetchOrders = async () => {
+        const { data, error } = await supabase
+          .from("orders")
+          .select(`
+            *,
+            users:supplier_id (
+              name
+            )
+          `)
+          .eq("buyer_id", user.id)
+          .order("created_at", { ascending: false });
+        
+        if (!error && data) {
+          const mapped = data.map((d: any) => ({
+            id: d.id,
+            buyerId: d.buyer_id,
+            supplierId: d.supplier_id,
+            supplierName: d.users?.name || "Koperasi Tani Makmur",
+            total: d.total_price,
+            status: d.status,
+            shippingAddress: d.shipping_address,
+            iotDeviceId: d.iot_device_id,
+            paymentMethod: d.payment_method,
+            paymentUrl: d.payment_url,
+            items: d.items,
+            createdAt: d.created_at,
+          }));
+          setOrders(mapped);
+        }
         setIsLoading(false);
-      });
-      return () => unsubscribe();
+      };
+
+      fetchOrders();
+
+      const channel = supabase
+        .channel(`public:orders:buyer_id=eq.${user.id}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "orders",
+            filter: `buyer_id=eq.${user.id}`,
+          },
+          () => {
+            fetchOrders();
+          }
+        )
+        .subscribe();
+
+      return () => {
+        supabase.removeChannel(channel);
+      };
     } else {
       setOrders([]);
       setIsLoading(false);
@@ -71,7 +113,7 @@ export default function Orders() {
       return;
     }
     try {
-      const chatId = await getOrCreateChat(user.uid, supplierId, supplierName, user.displayName || "Pembeli");
+      const chatId = await getOrCreateChat(user.id, supplierId, supplierName, user.user_metadata?.full_name || "Pembeli");
       router.push(`/messages/${chatId}`);
     } catch (error) {
       console.error("Gagal memulai chat", error);
@@ -81,13 +123,31 @@ export default function Orders() {
 
   const handleVerifyReceipt = async (orderId: string, supplierId: string, total: number) => {
     try {
-      await updateDoc(doc(db, "orders", orderId), {
-        status: "COMPLETED",
-        completedAt: new Date().toISOString()
-      });
-      await updateDoc(doc(db, "users", supplierId), {
-        walletBalance: increment(total)
-      });
+      const { error: orderErr } = await supabase
+        .from("orders")
+        .update({
+          status: "COMPLETED"
+        })
+        .eq("id", orderId);
+      if (orderErr) throw orderErr;
+
+      const { data: supplier, error: getErr } = await supabase
+        .from("users")
+        .select("wallet_balance")
+        .eq("id", supplierId)
+        .single();
+      if (getErr) throw getErr;
+
+      const currentBalance = Number(supplier?.wallet_balance || 0);
+
+      const { error: walletErr } = await supabase
+        .from("users")
+        .update({
+          wallet_balance: currentBalance + Number(total)
+        })
+        .eq("id", supplierId);
+      if (walletErr) throw walletErr;
+
       showToast("Pesanan selesai! Dana telah diteruskan ke Suplier.", "success");
     } catch (error) {
       console.error("Gagal verifikasi:", error);

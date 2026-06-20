@@ -3,8 +3,8 @@ import type { NextRequest } from 'next/server';
 
 // Middleware ini akan mencegat request ke rute /dev dan /supplier
 export function middleware(request: NextRequest) {
-  // Dalam aplikasi produksi dengan Firebase, kita perlu menggunakan Firebase Admin SDK 
-  // dan memverifikasi token session (cookie) karena onAuthStateChanged berjalan di client-side.
+  // Dalam aplikasi produksi dengan Supabase, kita perlu memverifikasi session JWT
+  // (access token) dari request header / cookie secara aman di server-side.
   
   // Simulasi Pengecekan Keamanan (Mock)
   // Anda harus mengatur cookie 'session' saat pengguna login.

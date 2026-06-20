@@ -1,15 +1,14 @@
 "use client";
 
 import ResponsiveLayout from "@/components/ResponsiveLayout";
-import { ShoppingCart, Trash2, ChevronRight, ShieldCheck, MapPin, Navigation } from "lucide-react";
+import { ShoppingCart, Trash2, ChevronRight, ShieldCheck, MapPin, Navigation, ShoppingBag, CreditCard, ChevronLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import { useAuthStore } from "@/store/authStore";
-import dynamic from "next/dynamic";
-import { doc, getDoc, setDoc, collection, onSnapshot, deleteDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { supabase } from "@/lib/supabase";
 import Image from "next/image";
 import { useToast } from "@/components/ToastProvider";
+import dynamic from "next/dynamic";
 
 const LocationPickerMap = dynamic(() => import("@/components/LocationPickerMap"), { ssr: false });
 import ProductDetailModal from "@/components/ProductDetailModal";
@@ -28,7 +27,6 @@ export default function Cart() {
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
   const [hasInitializedCart, setHasInitializedCart] = useState(false);
 
-
   useEffect(() => {
     async function loadAddress() {
       if (!user) {
@@ -36,9 +34,14 @@ export default function Cart() {
         return;
       }
       try {
-        const userDoc = await getDoc(doc(db, "users", user.uid));
-        if (userDoc.exists() && userDoc.data().address) {
-          setAddressData(userDoc.data().address);
+        const { data, error } = await supabase
+          .from("users")
+          .select("address")
+          .eq("id", user.id)
+          .single();
+        
+        if (!error && data && data.address) {
+          setAddressData(data.address as any);
           setIsAddressSaved(true);
         }
       } catch (error) {
@@ -50,28 +53,84 @@ export default function Cart() {
     loadAddress();
 
     if (user) {
-      const unsubscribe = onSnapshot(collection(db, `users/${user.uid}/cart`), (snapshot) => {
-        const items: any[] = [];
-        snapshot.forEach((doc) => {
-          const data = doc.data();
-          items.push({ id: doc.id, ...data });
-        });
-        setCartItems(items);
-        
-        setSelectedItems(prev => {
-          const next = new Set(prev);
-          if (!hasInitializedCart && items.length > 0) {
-            items.forEach(i => next.add(i.id));
-            setHasInitializedCart(true);
+      // Initial fetch and real-time subscription
+      const fetchCartItems = async () => {
+        const { data, error } = await supabase
+          .from("cart_items")
+          .select(`
+            id,
+            qty,
+            added_at,
+            product_id,
+            products (
+              id,
+              name,
+              price,
+              image_url,
+              weight,
+              category,
+              supplier_id,
+              users:supplier_id ( name )
+            )
+          `)
+          .eq("user_id", user.id);
+
+        if (!error && data) {
+          const items = data.map((item: any) => {
+            const prod = item.products;
+            const sName = prod?.users?.name || "Koperasi Tani";
+            return {
+              id: prod?.id,
+              cartItemId: item.id,
+              name: prod?.name || "Produk",
+              price: prod?.price ? `Rp ${Number(prod.price).toLocaleString("id-ID")}` : "Rp 0",
+              priceNum: Number(prod?.price) || 0,
+              image: prod?.image_url || "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=400&q=80",
+              unit: prod?.weight || "Kg",
+              qty: item.qty,
+              supplierId: prod?.supplier_id,
+              supplierName: sName
+            };
+          });
+
+          setCartItems(items);
+
+          setSelectedItems(prev => {
+            const next = new Set(prev);
+            if (!hasInitializedCart && items.length > 0) {
+              items.forEach(i => next.add(i.id));
+              setHasInitializedCart(true);
+            }
+            const currentIds = new Set(items.map(i => i.id));
+            for (const id of next) {
+              if (!currentIds.has(id)) next.delete(id);
+            }
+            return next;
+          });
+        }
+      };
+
+      fetchCartItems();
+
+      const channel = supabase
+        .channel(`public:cart_items_page:user_id=eq.${user.id}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "cart_items",
+            filter: `user_id=eq.${user.id}`,
+          },
+          () => {
+            fetchCartItems();
           }
-          const currentIds = new Set(items.map(i => i.id));
-          for (const id of next) {
-            if (!currentIds.has(id)) next.delete(id);
-          }
-          return next;
-        });
-      });
-      return () => unsubscribe();
+        )
+        .subscribe();
+
+      return () => {
+        supabase.removeChannel(channel);
+      };
     }
   }, [user, hasInitializedCart]);
 
@@ -79,8 +138,7 @@ export default function Cart() {
     let total = 0;
     cartItems.forEach(item => {
       if (selectedItems.has(item.id)) {
-        const priceNum = parseInt(item.price.replace(/\D/g, ''), 10) || 0;
-        total += priceNum * (item.qty || 1);
+        total += item.priceNum * (item.qty || 1);
       }
     });
     setCartTotal(total);
@@ -107,7 +165,7 @@ export default function Cart() {
   };
 
   const groupedItems = cartItems.reduce((acc, item) => {
-    const store = item.supplierName || "Koperasi Unit Desa Batu (KUD Batu)";
+    const store = item.supplierName || "Koperasi Unit Desa";
     if (!acc[store]) acc[store] = [];
     acc[store].push(item);
     return acc;
@@ -119,21 +177,32 @@ export default function Cart() {
       return;
     }
     try {
-      await setDoc(doc(db, "users", user.uid), {
-        address: addressData
-      }, { merge: true });
+      const { error } = await supabase
+        .from("users")
+        .update({
+          address: addressData
+        })
+        .eq("id", user.id);
+      
+      if (error) throw error;
       setIsAddressSaved(true);
-      showToast("Alamat berhasil disimpan");
+      showToast("Alamat berhasil disimpan!");
     } catch (error) {
       console.error("Gagal menyimpan alamat:", error);
       showToast("Gagal menyimpan alamat ke database.", "error");
     }
   };
 
-  const handleRemoveItem = async (itemId: string) => {
+  const handleRemoveItem = async (productId: string) => {
     if (!user) return;
     try {
-      await deleteDoc(doc(db, `users/${user.uid}/cart`, String(itemId)));
+      const { error } = await supabase
+        .from("cart_items")
+        .delete()
+        .eq("user_id", user.id)
+        .eq("product_id", productId);
+      
+      if (error) throw error;
       showToast("Produk dihapus dari keranjang", "info");
     } catch (error) {
       console.error("Gagal menghapus item:", error);
@@ -141,15 +210,21 @@ export default function Cart() {
     }
   };
 
-  const handleUpdateQty = async (itemId: string, currentQty: number, delta: number) => {
+  const handleUpdateQty = async (productId: string, currentQty: number, delta: number) => {
     if (!user) return;
     const qty = currentQty || 1;
     const newQty = qty + delta;
     if (newQty <= 0) {
-      await handleRemoveItem(itemId);
+      await handleRemoveItem(productId);
     } else {
       try {
-        await setDoc(doc(db, `users/${user.uid}/cart`, String(itemId)), { qty: newQty }, { merge: true });
+        const { error } = await supabase
+          .from("cart_items")
+          .update({ qty: newQty })
+          .eq("user_id", user.id)
+          .eq("product_id", productId);
+        
+        if (error) throw error;
       } catch (error) {
         console.error("Gagal update qty:", error);
       }
@@ -168,7 +243,7 @@ export default function Cart() {
 
       const items = checkoutItems.map(item => ({
         id: item.id.toString(),
-        price: parseInt(item.price.replace(/\\D/g, ''), 10) || 0,
+        price: item.priceNum,
         quantity: item.qty || 1,
         name: item.name.substring(0, 50),
       }));
@@ -195,22 +270,44 @@ export default function Cart() {
         window.snap.pay(data.token, {
           onSuccess: async function (result: any) {
             console.log("Success:", result);
-            // Save order to Firestore
             if (user) {
               const orderId = result.order_id || `TANIGA-${Date.now()}`;
-              await setDoc(doc(db, "orders", orderId), {
-                userId: user.uid,
-                customerName: addressData.name,
-                customerPhone: addressData.phone,
-                address: addressData,
-                items: cartItems,
-                totalAmount: cartTotal + 15000 + 5000,
-                status: "processing",
-                createdAt: new Date().toISOString(),
-              });
-              // Clear ONLY checked out items from cart
+              
+              // We split orders per supplier if needed, or save one order per checkout.
+              // To match the database schema, we set the supplier_id to the first checkout item's supplier
+              const supplierId = checkoutItems[0]?.supplierId || user.id;
+
+              const { error } = await supabase
+                .from("orders")
+                .insert({
+                  id: orderId,
+                  buyer_id: user.id,
+                  supplier_id: supplierId,
+                  total_price: cartTotal + 15000 + 5000,
+                  status: "TO_SHIP", // Paid successfully, shifts to TO_SHIP
+                  shipping_address: `${addressData.address} (GPS: ${addressData.lat}, ${addressData.lng})`,
+                  payment_method: result.payment_type || "Midtrans",
+                  payment_url: result.pdf_url || "",
+                  items: checkoutItems.map(item => ({
+                    id: item.id,
+                    name: item.name,
+                    price: item.priceNum,
+                    qty: item.qty,
+                    image_url: item.image
+                  }))
+                });
+
+              if (error) {
+                console.error("Gagal menyimpan pesanan ke Supabase:", error);
+              }
+
+              // Clear checked out items from cart
               for (const item of checkoutItems) {
-                await deleteDoc(doc(db, `users/${user.uid}/cart`, item.id.toString()));
+                await supabase
+                  .from("cart_items")
+                  .delete()
+                  .eq("user_id", user.id)
+                  .eq("product_id", item.id);
               }
             }
             showToast("Pembayaran berhasil diproses!", "success");
@@ -220,16 +317,31 @@ export default function Cart() {
             console.log("Pending:", result);
             if (user) {
               const orderId = result.order_id || `TANIGA-${Date.now()}`;
-              await setDoc(doc(db, "orders", orderId), {
-                userId: user.uid,
-                customerName: addressData.name,
-                customerPhone: addressData.phone,
-                address: addressData,
-                items: checkoutItems,
-                totalAmount: cartTotal + 15000 + 5000,
-                status: "pending",
-                createdAt: new Date().toISOString(),
-              });
+              const supplierId = checkoutItems[0]?.supplierId || user.id;
+
+              const { error } = await supabase
+                .from("orders")
+                .insert({
+                  id: orderId,
+                  buyer_id: user.id,
+                  supplier_id: supplierId,
+                  total_price: cartTotal + 15000 + 5000,
+                  status: "UNPAID",
+                  shipping_address: `${addressData.address} (GPS: ${addressData.lat}, ${addressData.lng})`,
+                  payment_method: result.payment_type || "Midtrans",
+                  payment_url: result.pdf_url || "",
+                  items: checkoutItems.map(item => ({
+                    id: item.id,
+                    name: item.name,
+                    price: item.priceNum,
+                    qty: item.qty,
+                    image_url: item.image
+                  }))
+                });
+
+              if (error) {
+                console.error("Gagal menyimpan pending pesanan:", error);
+              }
             }
             showToast("Menunggu pembayaran Anda...", "info");
             router.push('/orders');
@@ -256,22 +368,22 @@ export default function Cart() {
 
   return (
     <ResponsiveLayout>
-      {/* Mobile Header */}
-      <div className="md:hidden bg-white/90 backdrop-blur-md px-4 pt-4 pb-3 shadow-sm sticky top-0 z-40 border-b border-gray-100">
-        <h2 className="text-xl font-bold font-poppins text-taniga-pine">Keranjang Belanja</h2>
+      {/* Premium Header */}
+      <div className="bg-white/80 backdrop-blur-md sticky top-0 z-40 px-4 pt-6 pb-4 border-b border-gray-100/60 shadow-sm flex items-center gap-3">
+        <button onClick={() => router.back()} className="w-10 h-10 flex items-center justify-center bg-gray-50 text-gray-600 rounded-full hover:bg-gray-100 active:scale-95 transition-all">
+          <ChevronLeft className="w-5 h-5" />
+        </button>
+        <div>
+          <h1 className="text-lg font-extrabold font-poppins text-gray-800 tracking-tight">Keranjang Belanja</h1>
+          <p className="text-xs text-gray-400 font-medium">Checkout aman terproteksi Escrow B2B</p>
+        </div>
       </div>
 
       <div className="p-4 md:p-8">
-        <div className="hidden md:flex items-center gap-2 mb-8 text-sm text-gray-500">
-          <span>Beranda</span> <ChevronRight className="w-4 h-4" /> <span className="font-bold text-gray-800">Keranjang</span>
-        </div>
-
         <div className="flex flex-col lg:flex-row gap-6 md:gap-8 items-start">
           
           {/* Left Column - Items */}
-          <div className="w-full lg:w-2/3 space-y-4">
-            <h1 className="hidden md:block text-2xl font-bold font-poppins text-gray-800 mb-6">Keranjang Belanja</h1>
-            
+          <div className="w-full lg:w-2/3 space-y-5">
             {cartItems.length > 0 ? (
               <div className="space-y-4">
                 {Object.entries(groupedItems).map(([storeName, value]) => {
@@ -279,58 +391,61 @@ export default function Cart() {
                   const isAllSelected = storeItems.length > 0 && storeItems.every((i: any) => selectedItems.has(i.id));
 
                   return (
-                    <div key={storeName} className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+                    <div key={storeName} className="bg-white rounded-3xl border border-gray-100 shadow-sm hover:shadow-md transition-all duration-300 overflow-hidden">
                       {/* Header Koperasi */}
-                      <div className="px-5 py-4 bg-gray-50 border-b border-gray-100 flex items-center justify-between">
-                        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                      <div className="px-5 py-4 bg-gray-50/50 border-b border-gray-100/60 flex items-center justify-between">
+                        <div className="flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
                           <input 
                             type="checkbox" 
-                            className="w-4 h-4 text-taniga-emerald rounded border-gray-300 focus:ring-taniga-emerald" 
+                            className="w-4 h-4 text-taniga-emerald rounded-md border-gray-300 focus:ring-taniga-emerald" 
                             checked={isAllSelected}
                             onChange={(e) => handleToggleStore(storeItems, e)} 
                           />
-                          <span className="font-bold text-gray-800 text-sm">{storeName}</span>
+                          <span className="font-extrabold text-gray-800 text-sm flex items-center gap-1.5">
+                            <ShoppingBag className="w-4 h-4 text-taniga-emerald" />
+                            {storeName}
+                          </span>
                         </div>
-                        <span className="text-[10px] bg-taniga-mint text-taniga-pine font-bold px-2 py-1 rounded uppercase tracking-wider">Suplier B2B</span>
+                        <span className="text-[9px] bg-taniga-mint text-emerald-800 font-black px-2.5 py-1 rounded-full uppercase tracking-wider">Koperasi Tani</span>
                       </div>
                       
                       {/* Items */}
-                      <div className="divide-y divide-gray-100">
+                      <div className="divide-y divide-gray-100/80">
                         {storeItems.map((item: any) => (
                           <div 
                             key={item.id} 
                             onClick={() => setSelectedProduct(item)}
-                            className="p-5 flex gap-4 bg-white hover:bg-gray-50/50 transition-colors cursor-pointer"
+                            className="p-5 flex gap-4 bg-white hover:bg-gray-50/30 transition-colors cursor-pointer"
                           >
-                            <div className="pt-2" onClick={(e) => e.stopPropagation()}>
+                            <div className="pt-2.5" onClick={(e) => e.stopPropagation()}>
                               <input 
                                 type="checkbox" 
-                                className="w-4 h-4 text-taniga-emerald rounded border-gray-300 focus:ring-taniga-emerald" 
+                                className="w-4 h-4 text-taniga-emerald rounded-md border-gray-300 focus:ring-taniga-emerald" 
                                 checked={selectedItems.has(item.id)}
                                 onChange={(e) => handleToggleItem(item.id, e)} 
                               />
                             </div>
-                            <div className="w-20 h-20 md:w-24 md:h-24 bg-gray-100 rounded-2xl overflow-hidden shrink-0 border border-gray-100 shadow-sm relative">
+                            <div className="w-20 h-20 md:w-24 md:h-24 bg-gray-50 rounded-2xl overflow-hidden shrink-0 border border-gray-100 shadow-sm relative">
                               <Image src={item.image} alt={item.name} fill sizes="96px" className="object-cover" />
                             </div>
                             <div className="flex-1 flex flex-col justify-between">
                               <div>
-                                <h4 className="font-semibold text-sm md:text-base text-gray-800">{item.name}</h4>
-                                <p className="text-xs text-taniga-emerald font-bold font-poppins mt-1">{item.price}</p>
+                                <h4 className="font-bold text-sm md:text-base text-gray-800 line-clamp-1">{item.name}</h4>
+                                <p className="text-xs text-taniga-emerald font-black font-poppins mt-1">{item.price}</p>
                               </div>
                               <div className="flex items-center justify-between mt-3" onClick={(e) => e.stopPropagation()}>
                                 <button 
                                   onClick={(e) => { e.stopPropagation(); handleRemoveItem(item.id); }}
-                                  className="text-gray-400 hover:text-taniga-danger transition-colors flex items-center gap-1 text-xs"
+                                  className="text-gray-400 hover:text-taniga-danger transition-colors flex items-center gap-1.5 text-xs font-bold"
                                 >
-                                  <Trash2 className="w-4 h-4" /> <span className="hidden md:inline">Hapus</span>
+                                  <Trash2 className="w-4 h-4" /> Hapus
                                 </button>
-                                <div className="flex items-center gap-3 bg-white border border-gray-200 rounded-xl p-1 shadow-sm">
+                                <div className="flex items-center gap-3 bg-white border border-gray-200/80 rounded-xl p-1 shadow-sm">
                                   <button 
                                     onClick={(e) => { e.stopPropagation(); handleUpdateQty(item.id, item.qty, -1); }}
                                     className="w-7 h-7 flex items-center justify-center text-gray-500 font-bold hover:bg-gray-100 rounded-lg"
                                   >-</button>
-                                  <span className="text-sm font-semibold w-8 text-center">{item.qty || 1} {item.unit || "kg"}</span>
+                                  <span className="text-xs font-black w-8 text-center text-gray-700">{item.qty || 1} {item.unit || "Kg"}</span>
                                   <button 
                                     onClick={(e) => { e.stopPropagation(); handleUpdateQty(item.id, item.qty, 1); }}
                                     className="w-7 h-7 flex items-center justify-center text-taniga-emerald font-bold hover:bg-taniga-mint rounded-lg"
@@ -346,15 +461,17 @@ export default function Cart() {
                 })}
               </div>
             ) : (
-              <div className="py-20 text-center text-gray-500 bg-white rounded-3xl border border-gray-100 flex flex-col items-center justify-center">
-                <ShoppingCart className="w-16 h-16 mb-4 opacity-20" />
-                <p className="font-semibold text-gray-800 mb-1">Keranjang belanja kosong</p>
-                <p className="text-xs text-gray-500 mb-6 max-w-xs">Yuk, mulai belanja komoditas segar dari suplier terdekat di Malang dan Surabaya!</p>
+              <div className="py-20 text-center text-gray-500 bg-white rounded-[32px] border border-gray-100 flex flex-col items-center justify-center shadow-sm">
+                <div className="w-20 h-20 bg-gray-50 rounded-full flex items-center justify-center mb-4 border border-gray-100 shadow-inner">
+                  <ShoppingCart className="w-10 h-10 text-gray-300" />
+                </div>
+                <p className="font-extrabold text-gray-800 text-base mb-1">Keranjang Belanja Anda Kosong</p>
+                <p className="text-xs text-gray-400 mb-6 max-w-xs leading-relaxed">Mulai telusuri komoditas segar langsung dari petani koperasi untuk kebutuhan restoran Anda.</p>
                 <button 
                   onClick={() => router.push("/categories")}
-                  className="bg-taniga-emerald text-white text-sm font-bold px-6 py-3 rounded-xl hover:bg-taniga-pine transition-colors shadow-md shadow-taniga-emerald/20"
+                  className="bg-gradient-to-r from-taniga-emerald to-emerald-600 text-white text-xs font-bold px-6 py-3.5 rounded-2xl hover:shadow-lg hover:shadow-emerald-500/10 active:scale-95 transition-all"
                 >
-                  Belanja Sekarang
+                  Belanja Komoditas Segar
                 </button>
               </div>
             )}
@@ -362,62 +479,62 @@ export default function Cart() {
 
           {/* Right Column - Summary */}
           {cartItems.length > 0 && (
-            <div className="w-full lg:w-1/3 lg:sticky lg:top-28 space-y-4">
+            <div className="w-full lg:w-1/3 lg:sticky lg:top-24 space-y-4">
               
-              {/* Buyer Verification Form */}
-              <div className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
-                <div className="p-5 border-b border-gray-100 flex items-center gap-2">
+              {/* Address Form */}
+              <div className="bg-white rounded-[32px] shadow-sm border border-gray-100 overflow-hidden">
+                <div className="p-5 border-b border-gray-50 flex items-center gap-2">
                   <MapPin className="w-5 h-5 text-taniga-emerald" />
-                  <h3 className="font-bold text-gray-800">Alamat & Kontak Pengiriman</h3>
+                  <h3 className="font-extrabold text-gray-800 text-sm">Alamat Pengiriman</h3>
                 </div>
                 <div className="p-5 space-y-4">
                   {isLoadingAddress ? (
-                    <div className="text-center py-4 text-xs text-gray-500">Memuat data alamat...</div>
+                    <div className="text-center py-4 text-xs text-gray-400 font-semibold animate-pulse">Memuat alamat pengiriman...</div>
                   ) : isAddressSaved ? (
-                    <div className="bg-taniga-mint/30 p-4 rounded-xl border border-taniga-emerald/20 relative">
+                    <div className="bg-gradient-to-br from-green-50/50 to-emerald-50/50 p-4 rounded-2xl border border-emerald-500/10 relative">
                       <div className="absolute top-4 right-4 cursor-pointer" onClick={() => setIsAddressSaved(false)}>
-                        <span className="text-xs font-bold text-taniga-emerald hover:text-taniga-pine">Ubah</span>
+                        <span className="text-xs font-black text-taniga-emerald hover:underline">Ubah</span>
                       </div>
-                      <h4 className="font-bold text-gray-800 text-sm">{addressData.name}</h4>
-                      <p className="text-xs text-gray-600 mt-1">{addressData.phone}</p>
-                      <p className="text-xs text-gray-500 mt-2">{addressData.address}</p>
-                      <div className="mt-3 flex items-center gap-1 text-[10px] text-blue-600 bg-blue-50 w-max px-2 py-1 rounded-md">
-                        <Navigation className="w-3 h-3" /> GPS Tersimpan: {addressData.lat?.toFixed(4) || "-"}, {addressData.lng?.toFixed(4) || "-"}
+                      <h4 className="font-black text-gray-800 text-sm">{addressData.name}</h4>
+                      <p className="text-xs text-gray-500 font-bold mt-1">{addressData.phone}</p>
+                      <p className="text-xs text-gray-500 mt-2 leading-relaxed">{addressData.address}</p>
+                      <div className="mt-3.5 flex items-center gap-1.5 text-[10px] text-blue-600 bg-blue-50/70 w-max px-2.5 py-1 rounded-lg font-bold">
+                        <Navigation className="w-3 h-3" /> Koordinat GPS Terkunci
                       </div>
                     </div>
                   ) : (
                     <div className="space-y-4">
                       <div>
-                        <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Nama Penerima</label>
+                        <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider">Nama Penerima</label>
                         <input 
                           type="text" 
                           value={addressData.name}
                           onChange={(e) => setAddressData({...addressData, name: e.target.value})}
-                          className="w-full mt-1 px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-taniga-emerald"
-                          placeholder="Misal: Budi / Resto Budi"
+                          className="w-full mt-1.5 px-4 py-2.5 bg-gray-50 border border-gray-100 rounded-xl text-sm outline-none focus:ring-2 focus:ring-taniga-emerald/20 focus:border-taniga-emerald focus:bg-white transition-all"
+                          placeholder="Nama Resto / Penerima"
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Nomor Handphone (Aktif)</label>
+                        <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider">No. Handphone (WA)</label>
                         <input 
                           type="text" 
                           value={addressData.phone}
                           onChange={(e) => setAddressData({...addressData, phone: e.target.value})}
-                          className="w-full mt-1 px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-taniga-emerald"
-                          placeholder="081234567890"
+                          className="w-full mt-1.5 px-4 py-2.5 bg-gray-50 border border-gray-100 rounded-xl text-sm outline-none focus:ring-2 focus:ring-taniga-emerald/20 focus:border-taniga-emerald focus:bg-white transition-all"
+                          placeholder="081xxxxxxxx"
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Alamat Lengkap</label>
+                        <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider">Alamat Lengkap</label>
                         <textarea 
                           value={addressData.address}
                           onChange={(e) => setAddressData({...addressData, address: e.target.value})}
-                          className="w-full mt-1 px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-taniga-emerald resize-none h-20"
-                          placeholder="Nama Jalan, Gedung, RT/RW, Kota"
+                          className="w-full mt-1.5 px-4 py-2.5 bg-gray-50 border border-gray-100 rounded-xl text-sm outline-none focus:ring-2 focus:ring-taniga-emerald/20 focus:border-taniga-emerald focus:bg-white transition-all resize-none h-20"
+                          placeholder="Nama jalan, nomor boks, gedung, RT/RW, kota"
                         ></textarea>
                       </div>
                       <div>
-                        <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1 block">Tandai Peta Pengiriman</label>
+                        <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider mb-1 block">Tandai Peta Pengiriman (IoT Tracking)</label>
                         <LocationPickerMap 
                           initialLat={addressData.lat} 
                           initialLng={addressData.lng} 
@@ -427,7 +544,7 @@ export default function Cart() {
                       <button 
                         onClick={handleSaveAddress}
                         disabled={!addressData.name || !addressData.phone || !addressData.address}
-                        className="w-full py-3 bg-gray-900 text-white text-xs font-bold rounded-lg disabled:opacity-50 hover:bg-black transition-colors"
+                        className="w-full py-3.5 mt-2 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-2xl disabled:opacity-50 hover:shadow-lg transition-all active:scale-95"
                       >
                         Simpan Alamat ke Profil
                       </button>
@@ -437,50 +554,51 @@ export default function Cart() {
               </div>
 
               {/* Order Summary */}
-              <div className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
-                <div className="p-5 border-b border-gray-100">
-                  <h3 className="font-bold text-gray-800">Ringkasan Belanja</h3>
+              <div className="bg-white rounded-[32px] shadow-sm border border-gray-100 overflow-hidden">
+                <div className="p-5 border-b border-gray-50 flex items-center gap-2">
+                  <CreditCard className="w-5 h-5 text-taniga-emerald" />
+                  <h3 className="font-extrabold text-gray-800 text-sm">Ringkasan Belanja</h3>
                 </div>
                 <div className="p-5 space-y-4">
-                  <div className="flex justify-between text-sm text-gray-600">
-                    <span>Total Harga Barang</span>
-                    <span className="font-medium">Rp {cartTotal.toLocaleString("id-ID")}</span>
+                  <div className="flex justify-between text-xs text-gray-500 font-bold uppercase tracking-wider">
+                    <span>Subtotal Barang</span>
+                    <span className="text-gray-800">Rp {cartTotal.toLocaleString("id-ID")}</span>
                   </div>
-                  <div className="flex justify-between text-sm text-gray-600">
+                  <div className="flex justify-between text-xs text-gray-500 font-bold uppercase tracking-wider">
                     <span>Asuransi Kargo</span>
-                    <span className="font-medium">Rp 15.000</span>
+                    <span className="text-gray-800">Rp 15.000</span>
                   </div>
-                  <div className="flex justify-between text-sm text-gray-600">
+                  <div className="flex justify-between text-xs text-gray-500 font-bold uppercase tracking-wider">
                     <span>Biaya Escrow</span>
-                    <span className="font-medium">Rp 5.000</span>
+                    <span className="text-gray-800">Rp 5.000</span>
                   </div>
-                  <div className="pt-4 border-t border-dashed border-gray-200">
-                    <div className="flex justify-between items-center mb-2">
-                      <span className="font-bold text-gray-800">Total Pembayaran</span>
-                      <span className="text-xl font-bold font-poppins text-taniga-pine">Rp {(cartTotal + 15000 + 5000).toLocaleString("id-ID")}</span>
+                  <div className="pt-4 border-t border-dashed border-gray-100">
+                    <div className="flex justify-between items-center mb-4">
+                      <span className="font-extrabold text-gray-800 text-sm">Total Pembayaran</span>
+                      <span className="text-xl font-black font-poppins text-taniga-pine">Rp {(cartTotal + 15000 + 5000).toLocaleString("id-ID")}</span>
                     </div>
-                    <div className="bg-blue-50 text-blue-700 text-[10px] px-3 py-2 rounded-lg flex items-start gap-2 mb-4">
-                      <ShieldCheck className="w-4 h-4 shrink-0" />
-                      <p>Dana Anda aman di <strong>Escrow Taniga</strong>. Dana baru diteruskan ke Suplier setelah IoT mengonfirmasi kedatangan barang.</p>
+                    <div className="bg-emerald-50/80 text-emerald-800 text-[10px] px-3.5 py-3 rounded-2xl border border-emerald-500/10 flex items-start gap-2.5 leading-relaxed font-semibold">
+                      <ShieldCheck className="w-4 h-4 shrink-0 text-taniga-emerald animate-pulse" />
+                      <p>Dana Anda diproteksi dengan aman di **Rekening Escrow**. Uang baru dicairkan ke Supplier jika kargo dipastikan terkirim.</p>
                     </div>
                   </div>
                   
                   <button 
                     onClick={handleCheckout}
                     disabled={isProcessing || !isAddressSaved || selectedItems.size === 0}
-                    className="w-full bg-taniga-emerald text-white py-3.5 rounded-xl font-bold hover:bg-taniga-pine active:scale-95 transition-all shadow-md shadow-taniga-emerald/20 flex items-center justify-center gap-2 disabled:opacity-70 disabled:hover:bg-taniga-emerald disabled:active:scale-100"
+                    className="w-full bg-gradient-to-r from-taniga-emerald to-emerald-600 text-white py-4 rounded-2xl font-bold shadow-lg shadow-emerald-500/20 hover:shadow-xl hover:shadow-emerald-500/30 hover:brightness-105 active:scale-95 transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isProcessing ? (
                       <>
                         <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
-                        Memproses...
+                        Memproses Checkout...
                       </>
                     ) : !isAddressSaved ? (
                       "Isi Alamat Dahulu"
                     ) : selectedItems.size === 0 ? (
                       "Pilih Produk"
                     ) : (
-                      "Checkout Pembayaran"
+                      "Bayar Sekarang"
                     )}
                   </button>
                 </div>

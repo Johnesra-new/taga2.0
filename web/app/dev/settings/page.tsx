@@ -22,11 +22,11 @@ export default function DevSettings() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
               <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-2 flex items-center gap-2">
-                <Globe className="w-3.5 h-3.5" /> Firebase Firestore URL
+                <Globe className="w-3.5 h-3.5" /> Supabase Project URL
               </label>
               <input 
                 type="text" 
-                defaultValue="https://firestore.googleapis.com/v1/projects/taniga-app" 
+                defaultValue="https://taniga-supabase.supabase.co" 
                 disabled
                 className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm text-gray-500 font-medium cursor-not-allowed font-mono" 
               />

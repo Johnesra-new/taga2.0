@@ -1,48 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { auth, googleProvider, db } from "@/lib/firebase";
-import { signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword } from "firebase/auth";
-import { doc, setDoc, getDoc, collection, getDocs, query, limit } from "firebase/firestore";
+import { supabase } from "@/lib/supabase";
 import { useAuthStore } from "@/store/authStore";
 import { useRouter } from "next/navigation";
+import { LogOut, Mail, Lock, MapPin, Sparkles, User as UserIcon } from "lucide-react";
 
 export default function Auth() {
   const { user } = useAuthStore();
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
   const [city, setCity] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-
-  const saveUserToFirestore = async (uid: string, email: string | null, name: string | null) => {
-    const userDocRef = doc(db, "users", uid);
-    const userDocSnap = await getDoc(userDocRef);
-    
-    // Jika belum ada di Firestore, buat profil baru
-    if (!userDocSnap.exists()) {
-      let assignedRole = "buyer";
-      
-      try {
-        const usersQuery = query(collection(db, "users"), limit(1));
-        const usersSnap = await getDocs(usersQuery);
-        if (usersSnap.empty) {
-          assignedRole = "developer"; // Akun pertama otomatis developer
-        }
-      } catch {
-        console.log("Tidak dapat mengecek jumlah user (mungkin rule terbatas). Default ke buyer.");
-      }
-
-      await setDoc(userDocRef, {
-        role: assignedRole,
-        email: email,
-        name: name || "Pengguna Taniga",
-        city: city || "",
-        authProvider: "mixed"
-      });
-    }
-  };
 
   const router = useRouter();
 
@@ -50,12 +22,15 @@ export default function Auth() {
     try {
       setLoading(true);
       setError("");
-      const result = await signInWithPopup(auth, googleProvider);
-      await saveUserToFirestore(result.user.uid, result.user.email, result.user.displayName);
-      router.push("/");
+      const { error: err } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/`,
+        },
+      });
+      if (err) throw err;
     } catch (err: any) {
-      setError(err.message);
-    } finally {
+      setError(err.message || "Gagal masuk dengan Google");
       setLoading(false);
     }
   };
@@ -67,14 +42,41 @@ export default function Auth() {
 
     try {
       if (isLogin) {
-        await signInWithEmailAndPassword(auth, email, password);
+        const { error: err } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
+        if (err) throw err;
       } else {
-        const result = await createUserWithEmailAndPassword(auth, email, password);
-        await saveUserToFirestore(result.user.uid, result.user.email, null);
+        const { error: err } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: {
+              name: fullName || email.split("@")[0],
+              city: city,
+            },
+          },
+        });
+        if (err) throw err;
+        setError("Registrasi berhasil! Silakan cek email Anda untuk konfirmasi jika diperlukan, atau langsung masuk.");
+        setIsLogin(true);
       }
       router.push("/");
     } catch (err: any) {
-      setError(err.message);
+      setError(err.message || "Terjadi kesalahan otentikasi");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      setLoading(true);
+      await supabase.auth.signOut();
+      router.push("/");
+    } catch (err) {
+      console.error(err);
     } finally {
       setLoading(false);
     }
@@ -82,101 +84,149 @@ export default function Auth() {
 
   if (user) {
     return (
-      <div className="p-4 bg-taniga-mint text-taniga-pine rounded-xl shadow-sm border border-taniga-emerald/20 text-center">
-        <p className="font-poppins font-semibold">Anda telah masuk</p>
-        <p className="text-sm">{user.email}</p>
+      <div className="relative overflow-hidden p-6 bg-gradient-to-br from-green-50 to-emerald-50 text-taniga-pine rounded-2xl shadow-md border border-emerald-500/20 text-center flex flex-col items-center max-w-md mx-auto">
+        <div className="absolute top-0 right-0 w-24 h-24 bg-taniga-emerald/10 rounded-full blur-2xl -mr-6 -mt-6"></div>
+        <div className="w-16 h-16 bg-white rounded-full flex items-center justify-center shadow-md mb-4 border border-emerald-100">
+          <Sparkles className="w-8 h-8 text-taniga-emerald animate-pulse" />
+        </div>
+        <p className="font-poppins font-bold text-lg text-gray-800">Sesi Aktif Terdeteksi</p>
+        <p className="text-sm text-gray-500 mt-1 mb-6 font-medium break-all">{user.email}</p>
         <button 
-          onClick={() => auth.signOut()}
-          className="mt-3 px-4 py-2 bg-taniga-danger text-white rounded-lg text-sm font-medium hover:opacity-90 active:scale-95 transition-all"
+          onClick={handleSignOut}
+          disabled={loading}
+          className="w-full flex items-center justify-center gap-2 py-3 bg-gradient-to-r from-red-500 to-rose-600 text-white rounded-xl text-sm font-bold shadow-lg shadow-rose-500/20 hover:opacity-95 hover:shadow-xl hover:shadow-rose-500/30 active:scale-[0.98] transition-all disabled:opacity-50"
         >
-          Keluar
+          <LogOut className="w-4 h-4" /> {loading ? "Keluar..." : "Keluar Sesi"}
         </button>
       </div>
     );
   }
 
   return (
-    <div className="max-w-md w-full mx-auto p-6 bg-white rounded-2xl shadow-sm border border-gray-100">
-      <div className="text-center mb-6">
-        <h2 className="text-2xl font-poppins font-bold text-taniga-pine">
+    <div className="max-w-md w-full mx-auto p-8 bg-white/80 backdrop-blur-xl rounded-3xl shadow-xl shadow-gray-100/50 border border-gray-100/80 transition-all duration-300">
+      <div className="text-center mb-8">
+        <h2 className="text-3xl font-poppins font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-taniga-pine to-taniga-emerald leading-tight">
           {isLogin ? "Masuk ke Taniga" : "Daftar Akun Baru"}
         </h2>
-        <p className="text-sm text-taniga-body mt-1">Platform B2B Smart Supply Chain</p>
+        <p className="text-xs text-slate-500 mt-2 font-medium tracking-wide">
+          B2B Smart Supply Chain & IoT Monitoring
+        </p>
       </div>
 
       {error && (
-        <div className="mb-4 p-3 bg-taniga-danger/10 text-taniga-danger rounded-lg text-sm">
+        <div className={`mb-6 p-4 rounded-2xl text-xs font-semibold leading-relaxed border ${
+          error.includes("berhasil") 
+            ? "bg-green-50 border-green-200 text-green-700" 
+            : "bg-red-50 border-red-100 text-red-600"
+        }`}>
           {error}
         </div>
       )}
 
-      {/* Pesan Area Terbatas saat Registrasi */}
+      {/* Wilayah Alert */}
       {!isLogin && city === "Lainnya" && (
-        <div className="mb-4 p-4 bg-orange-50 border border-orange-200 text-orange-800 rounded-xl text-sm leading-relaxed shadow-sm">
+        <div className="mb-6 p-4 bg-orange-50 border border-orange-200/60 text-orange-800 rounded-2xl text-xs leading-relaxed shadow-sm">
           <strong>Pemberitahuan:</strong><br />
-          Mohon maaf, saat ini layanan Taniga masih dalam tahap pengembangan dan difokuskan khusus untuk wilayah <strong>Malang dan Surabaya</strong>. Anda belum dapat mendaftar jika berada di luar wilayah tersebut.
+          Layanan Taniga saat ini berfokus pada wilayah <strong>Malang dan Surabaya</strong>. Pendaftaran belum didukung untuk kota di luar wilayah operasional kami.
         </div>
       )}
 
-      <form onSubmit={handleEmailAuth} className="space-y-4">
-        <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">Email</label>
-          <input 
-            type="email" 
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full px-4 py-2 border border-gray-300 rounded-xl outline-none focus:border-taniga-emerald text-sm" 
-            placeholder="nama@email.com"
-            required
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">Kata Sandi</label>
-          <input 
-            type="password" 
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full px-4 py-2 border border-gray-300 rounded-xl outline-none focus:border-taniga-emerald text-sm" 
-            placeholder="••••••••"
-            required
-          />
-        </div>
+      <form onSubmit={handleEmailAuth} className="space-y-5">
         {!isLogin && (
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Wilayah Operasional</label>
-            <select
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              className="w-full px-4 py-2 border border-gray-300 rounded-xl outline-none focus:border-taniga-emerald text-sm bg-white"
-              required
-            >
-              <option value="" disabled>Pilih Kota/Kabupaten</option>
-              <option value="Kota Malang">Kota Malang</option>
-              <option value="Kabupaten Malang">Kabupaten Malang</option>
-              <option value="Kota Surabaya">Kota Surabaya</option>
-              <option value="Lainnya">Luar Malang & Surabaya</option>
-            </select>
+          <div className="relative">
+            <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wider">Nama Lengkap</label>
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-gray-400">
+                <UserIcon className="w-4 h-4" />
+              </span>
+              <input 
+                type="text" 
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                className="w-full pl-10 pr-4 py-3 bg-gray-50/50 border border-gray-200 rounded-2xl outline-none focus:border-taniga-emerald focus:bg-white text-sm transition-all shadow-inner shadow-gray-50/20" 
+                placeholder="Koperasi Tani Makmur"
+                required
+              />
+            </div>
           </div>
         )}
+
+        <div className="relative">
+          <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wider">Email</label>
+          <div className="relative">
+            <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-gray-400">
+              <Mail className="w-4 h-4" />
+            </span>
+            <input 
+              type="email" 
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full pl-10 pr-4 py-3 bg-gray-50/50 border border-gray-200 rounded-2xl outline-none focus:border-taniga-emerald focus:bg-white text-sm transition-all" 
+              placeholder="nama@email.com"
+              required
+            />
+          </div>
+        </div>
+
+        <div className="relative">
+          <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wider">Kata Sandi</label>
+          <div className="relative">
+            <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-gray-400">
+              <Lock className="w-4 h-4" />
+            </span>
+            <input 
+              type="password" 
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full pl-10 pr-4 py-3 bg-gray-50/50 border border-gray-200 rounded-2xl outline-none focus:border-taniga-emerald focus:bg-white text-sm transition-all" 
+              placeholder="••••••••"
+              required
+            />
+          </div>
+        </div>
+
+        {!isLogin && (
+          <div className="relative">
+            <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wider">Wilayah Operasional</label>
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-gray-400">
+                <MapPin className="w-4 h-4" />
+              </span>
+              <select
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                className="w-full pl-10 pr-4 py-3 bg-gray-50/50 border border-gray-200 rounded-2xl outline-none focus:border-taniga-emerald focus:bg-white text-sm transition-all appearance-none bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')] bg-[length:1.2em_1.2em] bg-[right_1rem_center] bg-no-repeat"
+                required
+              >
+                <option value="" disabled>Pilih Kota/Kabupaten</option>
+                <option value="Kota Malang">Kota Malang</option>
+                <option value="Kabupaten Malang">Kabupaten Malang</option>
+                <option value="Kota Surabaya">Kota Surabaya</option>
+                <option value="Lainnya">Luar Malang & Surabaya</option>
+              </select>
+            </div>
+          </div>
+        )}
+
         <button 
           type="submit" 
           disabled={loading || (!isLogin && city === "Lainnya")}
-          className="w-full py-3 bg-taniga-emerald text-white rounded-xl font-bold hover:bg-taniga-pine transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full py-4 mt-2 bg-gradient-to-r from-taniga-emerald to-emerald-600 text-white rounded-2xl font-bold shadow-lg shadow-emerald-500/20 hover:shadow-xl hover:shadow-emerald-500/30 hover:brightness-105 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {loading ? "Memproses..." : isLogin ? "Masuk ke Akun" : "Daftar Sekarang"}
         </button>
       </form>
 
-      <div className="mt-6 flex items-center justify-between">
-        <span className="border-b border-gray-200 w-full"></span>
-        <span className="text-xs text-gray-400 px-4 uppercase">Atau</span>
-        <span className="border-b border-gray-200 w-full"></span>
+      <div className="mt-8 flex items-center justify-between">
+        <span className="border-b border-gray-100 flex-1"></span>
+        <span className="text-[10px] text-gray-400 px-4 uppercase font-bold tracking-wider">Atau Masuk Melalui</span>
+        <span className="border-b border-gray-100 flex-1"></span>
       </div>
 
       <button 
         onClick={handleGoogleLogin}
         disabled={loading}
-        className="mt-6 w-full flex items-center justify-center gap-2 py-2.5 border border-gray-300 rounded-lg font-medium text-taniga-body hover:bg-gray-50 active:scale-95 transition-all disabled:opacity-50"
+        className="mt-6 w-full flex items-center justify-center gap-3 py-3 border border-gray-200 rounded-2xl font-semibold text-gray-700 hover:bg-gray-50 active:scale-[0.98] transition-all shadow-sm"
       >
         <svg className="w-5 h-5" viewBox="0 0 24 24">
           <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
@@ -187,11 +237,11 @@ export default function Auth() {
         Lanjutkan dengan Google
       </button>
 
-      <p className="mt-6 text-center text-sm text-taniga-body">
+      <p className="mt-8 text-center text-sm text-gray-500 font-medium">
         {isLogin ? "Belum punya akun?" : "Sudah punya akun?"}{" "}
         <button 
           onClick={() => setIsLogin(!isLogin)}
-          className="text-taniga-emerald font-semibold hover:underline"
+          className="text-taniga-emerald font-bold hover:underline ml-1"
         >
           {isLogin ? "Daftar sekarang" : "Masuk di sini"}
         </button>

@@ -5,8 +5,7 @@ import { usePathname } from "next/navigation";
 import { Home, Search, ShoppingCart, FileText, User } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useAuthStore } from "@/store/authStore";
-import { collection, onSnapshot } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { supabase } from "@/lib/supabase";
 
 export default function BottomNav() {
   const pathname = usePathname();
@@ -15,14 +14,42 @@ export default function BottomNav() {
 
   useEffect(() => {
     if (user) {
-      const unsubscribe = onSnapshot(collection(db, `users/${user.uid}/cart`), (snapshot) => {
-        let count = 0;
-        snapshot.forEach((doc) => {
-          count += doc.data().qty || 1;
-        });
-        setCartCount(count);
-      });
-      return () => unsubscribe();
+      const fetchCartCount = async () => {
+        const { data, error } = await supabase
+          .from("cart_items")
+          .select("qty")
+          .eq("user_id", user.id);
+        
+        if (!error && data) {
+          let count = 0;
+          data.forEach((item) => {
+            count += item.qty || 1;
+          });
+          setCartCount(count);
+        }
+      };
+
+      fetchCartCount();
+
+      const channel = supabase
+        .channel(`public:cart_items_nav:user_id=eq.${user.id}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "cart_items",
+            filter: `user_id=eq.${user.id}`,
+          },
+          () => {
+            fetchCartCount();
+          }
+        )
+        .subscribe();
+
+      return () => {
+        supabase.removeChannel(channel);
+      };
     } else {
       setCartCount(0);
     }

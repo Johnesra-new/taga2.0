@@ -1,12 +1,12 @@
 "use client";
 
-import { Package, Plus, Loader2, X, Trash2, Edit3, ImagePlus, Eye, EyeOff } from "lucide-react";
+import { Package, Plus, Loader2, X, Trash2, Edit3, ImagePlus, Eye, EyeOff, Sparkles, DollarSign, Archive, MessageSquare } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
-import { collection, onSnapshot, addDoc, deleteDoc, doc, serverTimestamp, getDoc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { supabase } from "@/lib/supabase";
 import { useAuthStore } from "@/store/authStore";
 import { compressImageToBase64 } from "@/lib/resilience";
 import Image from "next/image";
+import { useToast } from "@/components/ToastProvider";
 
 interface ProductForm {
   name: string;
@@ -18,15 +18,16 @@ interface ProductForm {
   sold: string;
   stock: string;
   description: string;
-  isActive: boolean;
+  category: string;
 }
 
 const emptyForm: ProductForm = {
-  name: "", price: "", unit: "kg", image: "", images: [], rating: 4.8, sold: "0", stock: "", description: "", isActive: true,
+  name: "", price: "", unit: "Kg", image: "", images: [], rating: 4.8, sold: "0", stock: "", description: "", category: "Sayuran",
 };
 
 export default function SupplierProducts() {
   const { user } = useAuthStore();
+  const { showToast } = useToast();
   const [products, setProducts] = useState<any[]>([]);
   const [storeName, setStoreName] = useState("Koperasi Anda");
   const [loading, setLoading] = useState(true);
@@ -37,27 +38,39 @@ export default function SupplierProducts() {
   const [uploadingImages, setUploadingImages] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const fetchProducts = async () => {
+    if (!user) return;
+    try {
+      const { data, error } = await supabase
+        .from("products")
+        .select("*")
+        .eq("supplier_id", user.id);
+      
+      if (!error && data) {
+        setProducts(data);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (user) {
       const fetchStoreName = async () => {
-        const docSnap = await getDoc(doc(db, "users", user.uid));
-        if (docSnap.exists()) {
-          setStoreName(docSnap.data().storeName || "Koperasi Anda");
+        const { data } = await supabase
+          .from("users")
+          .select("name")
+          .eq("id", user.id)
+          .single();
+        if (data) {
+          setStoreName(data.name || "Koperasi Anda");
         }
       };
       fetchStoreName();
+      fetchProducts();
     }
-
-    const unsub = onSnapshot(collection(db, "products"), (snap) => {
-      const items: any[] = [];
-      snap.forEach((d) => {
-        const data = d.data();
-        if (data.supplierId === user?.uid) items.push({ id: d.id, ...data });
-      });
-      setProducts(items);
-      setLoading(false);
-    }, () => setLoading(false));
-    return () => unsub();
   }, [user]);
 
   const openAddModal = () => {
@@ -70,15 +83,15 @@ export default function SupplierProducts() {
     setEditingId(product.id);
     setForm({
       name: product.name || "",
-      price: product.price || "",
-      unit: product.unit || "kg",
-      image: product.image || "",
+      price: product.price?.toString() || "",
+      unit: product.weight || "Kg",
+      image: product.image_url || "",
       images: product.images || [],
       rating: product.rating || 4.8,
       sold: product.sold || "0",
       stock: product.stock?.toString() || "",
       description: product.description || "",
-      isActive: product.isActive !== false,
+      category: product.category || "Sayuran",
     });
     setShowModal(true);
   };
@@ -87,10 +100,10 @@ export default function SupplierProducts() {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    const currentCount = form.images.length + (form.image ? 1 : 0);
+    const currentCount = form.images.length;
     const maxNew = 4 - currentCount;
     if (maxNew <= 0) {
-      alert("Maksimal 4 foto per produk.");
+      showToast("Maksimal 4 foto per produk.", "error");
       return;
     }
 
@@ -105,7 +118,6 @@ export default function SupplierProducts() {
       }
 
       if (!form.image && compressed.length > 0) {
-        // Set first image as main
         setForm(prev => ({
           ...prev,
           image: compressed[0],
@@ -117,31 +129,13 @@ export default function SupplierProducts() {
           images: [...prev.images, ...compressed],
         }));
       }
+      showToast("Gambar berhasil diproses!");
     } catch (error) {
-      alert("Gagal memproses gambar.");
+      showToast("Gagal memproses gambar.", "error");
       console.error(error);
     } finally {
       setUploadingImages(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
-    }
-  };
-
-  const handleUrlAdd = () => {
-    const url = form.image.trim();
-    if (!url) return;
-    
-    const currentCount = form.images.length;
-    if (currentCount >= 4) {
-      alert("Maksimal 4 foto per produk.");
-      return;
-    }
-
-    if (!form.images.includes(url)) {
-      setForm(prev => ({
-        ...prev,
-        images: [...prev.images, url],
-        image: prev.images.length === 0 ? url : prev.image,
-      }));
     }
   };
 
@@ -158,285 +152,307 @@ export default function SupplierProducts() {
 
   const handleSubmit = async () => {
     if (!form.name.trim() || !form.price.trim()) {
-      alert("Nama dan harga produk wajib diisi.");
+      showToast("Nama dan harga produk wajib diisi.", "error");
       return;
     }
     setIsSubmitting(true);
     try {
-      const productData = {
+      const productPayload = {
         name: form.name.trim(),
-        price: form.price.trim(),
-        unit: form.unit,
-        image: form.images[0] || form.image || "",
+        price: Number(form.price),
+        weight: form.unit,
+        image_url: form.images[0] || form.image || "",
         images: form.images,
-        rating: form.rating,
-        sold: form.sold,
         stock: form.stock ? parseInt(form.stock) : 0,
         description: form.description.trim(),
-        isActive: form.isActive,
-        supplierId: user?.uid,
-        supplierName: storeName,
+        category: form.category
       };
 
       if (editingId) {
-        // Update existing product
-        await updateDoc(doc(db, "products", editingId), {
-          ...productData,
-          updatedAt: serverTimestamp(),
-        });
+        const { error } = await supabase
+          .from("products")
+          .update(productPayload)
+          .eq("id", editingId);
+        
+        if (error) throw error;
+        showToast("Produk berhasil diperbarui!", "success");
       } else {
-        // Add new product
-        await addDoc(collection(db, "products"), {
-          ...productData,
-          createdAt: serverTimestamp(),
-        });
+        const { error } = await supabase
+          .from("products")
+          .insert({
+            ...productPayload,
+            supplier_id: user?.id,
+          });
+        
+        if (error) throw error;
+        showToast("Produk baru berhasil ditambahkan!", "success");
       }
 
       setForm({ ...emptyForm });
       setEditingId(null);
       setShowModal(false);
+      fetchProducts();
     } catch (error: any) {
-      alert("Gagal menyimpan produk: " + error.message);
+      showToast("Gagal menyimpan produk: " + error.message, "error");
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Hapus produk ini?")) return;
-    try { await deleteDoc(doc(db, "products", id)); } catch { alert("Gagal menghapus."); }
-  };
-
-  const toggleActive = async (id: string, currentStatus: boolean) => {
+    if (!confirm("Hapus produk ini secara permanen dari katalog?")) return;
     try {
-      await updateDoc(doc(db, "products", id), { isActive: !currentStatus });
-    } catch { alert("Gagal mengubah status."); }
+      const { error } = await supabase
+        .from("products")
+        .delete()
+        .eq("id", id);
+      
+      if (error) throw error;
+      showToast("Produk berhasil dihapus", "info");
+      fetchProducts();
+    } catch {
+      showToast("Gagal menghapus produk.", "error");
+    }
   };
 
   return (
-    <div className="p-4 md:p-10 max-w-6xl mx-auto w-full">
-      <div className="flex items-center justify-between mb-8">
+    <div className="p-4 md:p-10 max-w-6xl mx-auto w-full space-y-8 animate-in fade-in duration-300">
+      <div className="flex items-center justify-between border-b border-gray-100 pb-4">
         <div>
-          <h2 className="text-2xl font-bold font-poppins text-gray-800">Katalog Produk</h2>
-          <p className="text-sm text-gray-500 mt-1">Kelola komoditas yang dijual di toko Anda.</p>
+          <h2 className="text-2xl font-extrabold font-poppins text-gray-800 tracking-tight">Katalog Produk</h2>
+          <p className="text-xs md:text-sm text-gray-400 font-semibold mt-1">Kelola daftar komoditas segar di koperasi {storeName}.</p>
         </div>
-        <button onClick={openAddModal} className="bg-taniga-emerald text-white px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-taniga-pine transition-colors flex items-center gap-2">
+        <button 
+          onClick={openAddModal} 
+          className="bg-gradient-to-r from-taniga-emerald to-emerald-600 text-white px-5 py-3 rounded-2xl text-xs font-bold hover:shadow-lg hover:shadow-emerald-500/20 active:scale-95 transition-all flex items-center gap-2"
+        >
           <Plus className="w-4 h-4" /> Tambah Produk
         </button>
       </div>
 
       {loading ? (
-        <div className="text-center py-20"><Loader2 className="w-8 h-8 animate-spin mx-auto text-gray-300" /></div>
+        <div className="text-center py-20 flex flex-col items-center justify-center">
+          <Loader2 className="w-8 h-8 animate-spin text-taniga-emerald mb-2" />
+          <p className="text-xs text-gray-400 font-bold uppercase tracking-wider">Memuat katalog...</p>
+        </div>
       ) : products.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
           {products.map((p) => (
-            <div key={p.id} className={`bg-white rounded-2xl border shadow-sm overflow-hidden group relative ${!p.isActive ? 'opacity-60 border-gray-200' : 'border-gray-100'}`}>
-              {!p.isActive && (
-                <div className="absolute top-3 right-3 z-10 bg-gray-800 text-white text-[10px] font-bold px-2 py-1 rounded-full">
-                  Non-aktif
-                </div>
-              )}
-              <div className="h-40 bg-gray-100 relative">
-                {p.image ? (
-                  p.image.startsWith("data:") ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={p.image} alt={p.name} className="w-full h-full object-cover" />
+            <div 
+              key={p.id} 
+              className="bg-white rounded-[28px] border border-gray-100 shadow-sm overflow-hidden group relative flex flex-col justify-between hover:shadow-xl hover:shadow-emerald-950/[0.02] hover:-translate-y-1.5 transition-all duration-300"
+            >
+              <div>
+                <div className="w-full aspect-[4/3] bg-gray-50 relative overflow-hidden">
+                  {p.image_url ? (
+                    <Image src={p.image_url} alt={p.name} fill className="object-cover group-hover:scale-102 transition-transform duration-500" sizes="300px" />
                   ) : (
-                    <Image src={p.image} alt={p.name} fill className="object-cover" sizes="400px" />
-                  )
-                ) : (
-                  <div className="flex items-center justify-center h-full text-gray-300"><Package className="w-12 h-12" /></div>
-                )}
-                {(p.images?.length || 0) > 1 && (
-                  <div className="absolute bottom-2 right-2 bg-black/60 text-white text-[10px] font-bold px-2 py-1 rounded-lg backdrop-blur-sm">
-                    {p.images.length} foto
+                    <div className="flex items-center justify-center h-full text-gray-300"><Package className="w-10 h-10" /></div>
+                  )}
+                  {p.category && (
+                    <div className="absolute top-3 left-3 bg-black/60 backdrop-blur-md text-white text-[8px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider">
+                      {p.category}
+                    </div>
+                  )}
+                </div>
+                <div className="p-4 space-y-2">
+                  <h4 className="font-extrabold text-gray-800 text-sm leading-snug line-clamp-2">{p.name}</h4>
+                  <p className="text-taniga-pine font-black font-poppins text-sm md:text-base leading-none">
+                    Rp {Number(p.price).toLocaleString("id-ID")}{" "}
+                    <span className="text-gray-400 font-bold text-[10px] uppercase tracking-wider">/ {p.weight || "Kg"}</span>
+                  </p>
+                  <div className="flex items-center gap-3 text-[10px] text-gray-400 font-bold uppercase tracking-wider pt-1">
+                    <span>Terjual {p.sold || "0"}</span>
+                    <span>•</span>
+                    <span>Stok {p.stock ?? "0"}</span>
                   </div>
-                )}
+                </div>
               </div>
-              <div className="p-4">
-                <h4 className="font-bold text-gray-800 text-sm mb-1">{p.name}</h4>
-                <p className="text-taniga-emerald font-bold font-poppins text-sm">{p.price} <span className="text-gray-400 font-normal text-xs">/ {p.unit}</span></p>
-                <div className="flex items-center gap-3 mt-2 text-xs text-gray-400">
-                  <span>Terjual {p.sold}</span>
-                  <span>•</span>
-                  <span>Stok {p.stock ?? "-"}</span>
-                </div>
-                <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-100 gap-2">
-                  <button 
-                    onClick={() => toggleActive(p.id, p.isActive !== false)} 
-                    className="text-xs text-gray-400 hover:text-gray-600 transition-colors flex items-center gap-1"
-                  >
-                    {p.isActive !== false ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                    {p.isActive !== false ? "Non-aktifkan" : "Aktifkan"}
-                  </button>
-                  <div className="flex items-center gap-2">
-                    <button onClick={() => openEditModal(p)} className="text-xs text-taniga-emerald hover:text-taniga-pine transition-colors flex items-center gap-1 font-semibold">
-                      <Edit3 className="w-3 h-3" /> Edit
-                    </button>
-                    <button onClick={() => handleDelete(p.id)} className="text-xs text-gray-400 hover:text-red-500 transition-colors flex items-center gap-1">
-                      <Trash2 className="w-3 h-3" /> Hapus
-                    </button>
-                  </div>
-                </div>
+              <div className="px-4 pb-4 pt-3 border-t border-gray-50 flex items-center justify-between gap-3">
+                <button 
+                  onClick={() => openEditModal(p)} 
+                  className="text-xs text-taniga-emerald font-black hover:text-taniga-pine transition-all active:scale-95 flex items-center gap-1"
+                >
+                  <Edit3 className="w-3.5 h-3.5" /> Edit
+                </button>
+                <button 
+                  onClick={() => handleDelete(p.id)} 
+                  className="text-xs text-gray-400 hover:text-red-500 transition-all active:scale-95 flex items-center gap-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Hapus
+                </button>
               </div>
             </div>
           ))}
         </div>
       ) : (
-        <div className="text-center py-20 bg-white rounded-2xl border border-gray-100">
-          <Package className="w-16 h-16 mx-auto mb-3 text-gray-200" />
-          <p className="font-semibold text-gray-700 mb-1">Belum ada produk</p>
-          <p className="text-xs text-gray-500">Mulai tambahkan komoditas untuk dijual.</p>
+        <div className="text-center py-20 bg-white rounded-[32px] border border-gray-100 flex flex-col items-center justify-center shadow-sm">
+          <div className="w-16 h-16 bg-gray-50 rounded-full flex items-center justify-center border border-gray-100 shadow-inner mb-4">
+            <Package className="w-8 h-8 text-gray-300" />
+          </div>
+          <p className="font-extrabold text-gray-800 text-base mb-1">Belum Ada Produk</p>
+          <p className="text-xs text-gray-400 max-w-xs leading-relaxed">Katalog Anda masih kosong. Tekan tombol di kanan atas untuk mulai memasukkan komoditas baru.</p>
         </div>
       )}
 
-      {/* Modal Tambah / Edit Produk */}
+      {/* Modern Pop-up Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowModal(false)}>
-          <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            <div className="px-6 py-5 border-b border-gray-100 flex items-center justify-between sticky top-0 bg-white rounded-t-3xl z-10">
-              <h3 className="font-bold text-gray-800 text-lg font-poppins">
-                {editingId ? "Edit Produk" : "Tambah Produk Baru"}
+        <div className="fixed inset-0 z-[200] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200" onClick={() => setShowModal(false)}>
+          <div className="bg-white rounded-[32px] shadow-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto border border-gray-100 animate-in zoom-in-95 duration-300" onClick={(e) => e.stopPropagation()}>
+            <div className="px-6 py-5 border-b border-gray-50 flex items-center justify-between sticky top-0 bg-white rounded-t-[32px] z-10">
+              <h3 className="font-extrabold text-gray-800 text-base font-poppins flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-taniga-emerald animate-pulse" />
+                {editingId ? "Edit Detail Produk" : "Tambah Komoditas Baru"}
               </h3>
-              <button onClick={() => setShowModal(false)} className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-500">
+              <button onClick={() => setShowModal(false)} className="w-9 h-9 bg-gray-50 hover:bg-gray-100 text-gray-500 rounded-full flex items-center justify-center active:scale-95 transition-all">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-6 space-y-4">
-              {/* Nama Produk */}
+
+            <div className="p-6 space-y-5">
+              {/* Product Name */}
               <div>
-                <label className="block text-xs font-bold text-gray-600 mb-1 uppercase tracking-wider">Nama Produk</label>
-                <input type="text" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full text-sm px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-taniga-mint focus:border-taniga-emerald" placeholder="Misal: Bawang Merah Super" />
+                <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-1.5">Nama Komoditas</label>
+                <input 
+                  type="text" 
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="Misal: Kentang Granola Super Malang"
+                  className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-taniga-emerald/20 focus:border-taniga-emerald focus:bg-white transition-all"
+                />
               </div>
 
-              {/* Harga & Satuan */}
+              {/* Price & Unit */}
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-gray-600 mb-1 uppercase tracking-wider">Harga</label>
-                  <input type="text" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} className="w-full text-sm px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-taniga-mint" placeholder="Rp 25.000" />
+                  <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-1.5">Harga Grosir (Rp)</label>
+                  <div className="relative">
+                    <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-gray-400 font-bold text-sm">Rp</span>
+                    <input 
+                      type="number" 
+                      value={form.price}
+                      onChange={(e) => setForm({ ...form, price: e.target.value })}
+                      placeholder="15000"
+                      className="w-full pl-9 pr-4 py-3 bg-gray-50 border border-gray-100 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-taniga-emerald/20 focus:border-taniga-emerald focus:bg-white transition-all font-bold text-gray-700"
+                    />
+                  </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-gray-600 mb-1 uppercase tracking-wider">Satuan</label>
-                  <select value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className="w-full text-sm px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-taniga-mint">
-                    <option value="kg">kg</option><option value="ikat">ikat</option><option value="buah">buah</option><option value="ton">ton</option><option value="liter">liter</option>
+                  <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-1.5">Satuan Ukuran</label>
+                  <select 
+                    value={form.unit}
+                    onChange={(e) => setForm({ ...form, unit: e.target.value })}
+                    className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-taniga-emerald/20 focus:border-taniga-emerald focus:bg-white transition-all appearance-none bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')] bg-[length:1.2em_1.2em] bg-[right_1rem_center] bg-no-repeat font-bold text-gray-700"
+                  >
+                    <option value="Kg">Kiloan (Kg)</option>
+                    <option value="Karung">Karung</option>
+                    <option value="Ton">Ton</option>
+                    <option value="Ikat">Ikat</option>
                   </select>
                 </div>
               </div>
 
-              {/* Stok */}
-              <div>
-                <label className="block text-xs font-bold text-gray-600 mb-1 uppercase tracking-wider">Stok (opsional)</label>
-                <input type="number" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} className="w-full text-sm px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-taniga-mint" placeholder="Kosongkan jika tidak ingin tampilkan stok" />
+              {/* Category & Stock */}
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-1.5">Stok Tersedia</label>
+                  <input 
+                    type="number" 
+                    value={form.stock}
+                    onChange={(e) => setForm({ ...form, stock: e.target.value })}
+                    placeholder="100"
+                    className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-taniga-emerald/20 focus:border-taniga-emerald focus:bg-white transition-all font-bold text-gray-700"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-1.5">Kategori Komoditas</label>
+                  <select
+                    value={form.category}
+                    onChange={(e) => setForm({ ...form, category: e.target.value })}
+                    className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-taniga-emerald/20 focus:border-taniga-emerald focus:bg-white transition-all appearance-none bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')] bg-[length:1.2em_1.2em] bg-[right_1rem_center] bg-no-repeat font-bold text-gray-700"
+                  >
+                    <option value="Sayuran">🥬 Sayuran</option>
+                    <option value="Buah">🍎 Buah</option>
+                    <option value="Beras">🍚 Beras</option>
+                    <option value="Bumbu">🧄 Bumbu</option>
+                    <option value="Daging">🥩 Daging</option>
+                  </select>
+                </div>
               </div>
 
-              {/* Foto Produk — Multi Image Upload */}
+              {/* Description */}
               <div>
-                <label className="block text-xs font-bold text-gray-600 mb-1 uppercase tracking-wider">
-                  Foto Produk <span className="text-gray-400 font-normal normal-case">(opsional, maks. 4 foto)</span>
-                </label>
+                <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-1.5">Deskripsi Produk & Kualitas</label>
+                <textarea 
+                  value={form.description}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                  placeholder="Informasikan kualitas panen, masa simpan, dan opsi kargo logistik."
+                  className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-taniga-emerald/20 focus:border-taniga-emerald focus:bg-white transition-all resize-none h-24 text-gray-600 font-medium leading-relaxed"
+                ></textarea>
+              </div>
 
-                {/* Preview Grid */}
-                {form.images.length > 0 && (
-                  <div className="grid grid-cols-4 gap-2 mb-3">
-                    {form.images.map((img, i) => (
-                      <div key={i} className="relative aspect-square rounded-xl overflow-hidden bg-gray-100 border border-gray-200 group/img">
-                        {img.startsWith("data:") ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={img} alt={`Foto ${i + 1}`} className="w-full h-full object-cover" />
-                        ) : (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={img} alt={`Foto ${i + 1}`} className="w-full h-full object-cover" />
-                        )}
-                        <button 
-                          onClick={() => removeImage(i)}
-                          className="absolute top-1 right-1 w-5 h-5 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover/img:opacity-100 transition-opacity"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                        {i === 0 && (
-                          <div className="absolute bottom-1 left-1 bg-taniga-emerald text-white text-[8px] font-bold px-1.5 py-0.5 rounded">
-                            UTAMA
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Upload Buttons */}
-                {form.images.length < 4 && (
-                  <div className="flex gap-2">
-                    <label className="flex-1 h-24 border-2 border-dashed border-gray-300 rounded-xl flex flex-col items-center justify-center text-gray-500 hover:bg-taniga-mint/30 hover:border-taniga-emerald hover:text-taniga-emerald transition-colors cursor-pointer group">
-                      <input 
-                        ref={fileInputRef}
-                        type="file" 
-                        accept="image/jpeg,image/png,image/webp" 
-                        multiple 
-                        onChange={handleFileUpload} 
-                        className="hidden" 
-                      />
+              {/* Photos Upload */}
+              <div>
+                <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-2">Foto Produk (Maksimal 4)</label>
+                <div className="flex flex-wrap gap-3">
+                  {form.images.map((img, idx) => (
+                    <div key={idx} className="w-20 h-20 relative rounded-2xl border border-gray-100 overflow-hidden shadow-inner group">
+                      <Image src={img} alt="Preview" fill className="object-cover" />
+                      <button 
+                        type="button" 
+                        onClick={() => removeImage(idx)}
+                        className="absolute inset-0 bg-red-600/80 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                  {form.images.length < 4 && (
+                    <button 
+                      type="button" 
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={uploadingImages}
+                      className="w-20 h-20 rounded-2xl border-2 border-dashed border-gray-200 flex flex-col items-center justify-center text-gray-400 hover:border-taniga-emerald hover:text-taniga-emerald transition-colors active:scale-95"
+                    >
                       {uploadingImages ? (
-                        <Loader2 className="w-6 h-6 animate-spin" />
+                        <Loader2 className="w-5 h-5 animate-spin" />
                       ) : (
                         <>
-                          <ImagePlus className="w-6 h-6 mb-1 group-hover:scale-110 transition-transform" />
-                          <span className="text-[10px] font-medium">Upload JPG/PNG</span>
+                          <ImagePlus className="w-5 h-5 mb-1" />
+                          <span className="text-[8px] font-black uppercase tracking-wider">Unggah</span>
                         </>
                       )}
-                    </label>
-                  </div>
-                )}
-
-                {/* URL Input (alternative) */}
-                <div className="mt-3">
-                  <div className="flex gap-2">
-                    <input 
-                      type="text" 
-                      value={form.image === form.images[0] ? "" : form.image}
-                      onChange={(e) => setForm({ ...form, image: e.target.value })} 
-                      className="flex-1 text-sm px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-taniga-mint" 
-                      placeholder="Atau paste URL gambar dari mana saja..." 
-                    />
-                    <button 
-                      type="button"
-                      onClick={handleUrlAdd}
-                      disabled={!form.image || form.images.includes(form.image)}
-                      className="px-3 py-2.5 bg-gray-100 text-gray-600 rounded-xl text-xs font-bold hover:bg-gray-200 transition-colors disabled:opacity-30"
-                    >
-                      <Plus className="w-4 h-4" />
                     </button>
-                  </div>
-                  <p className="text-[10px] text-gray-400 mt-1">Bisa dari Unsplash, Google, atau link gambar lainnya</p>
+                  )}
                 </div>
+                <input 
+                  type="file" 
+                  ref={fileInputRef}
+                  onChange={handleFileUpload}
+                  accept="image/*"
+                  multiple
+                  className="hidden" 
+                />
               </div>
 
-              {/* Deskripsi */}
-              <div>
-                <label className="block text-xs font-bold text-gray-600 mb-1 uppercase tracking-wider">Deskripsi</label>
-                <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full text-sm px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-taniga-mint resize-none h-24" placeholder="Deskripsi singkat komoditas..." />
+              {/* Action */}
+              <div className="pt-4 border-t border-gray-50 flex gap-3">
+                <button 
+                  type="button" 
+                  onClick={() => setShowModal(false)}
+                  className="flex-1 py-3.5 bg-gray-50 hover:bg-gray-100 text-gray-600 font-bold rounded-2xl text-xs transition-colors"
+                >
+                  Batal
+                </button>
+                <button 
+                  type="button" 
+                  onClick={handleSubmit}
+                  disabled={isSubmitting || uploadingImages}
+                  className="flex-1 py-3.5 bg-gradient-to-r from-taniga-emerald to-emerald-600 hover:brightness-105 text-white font-bold rounded-2xl text-xs shadow-lg shadow-emerald-500/20 active:scale-95 transition-all"
+                >
+                  {isSubmitting ? "Menyimpan..." : editingId ? "Perbarui Detail" : "Daftarkan Produk"}
+                </button>
               </div>
-
-              {/* Status Aktif (only visible on edit) */}
-              {editingId && (
-                <div className="flex items-center justify-between p-4 bg-gray-50 rounded-xl border border-gray-200">
-                  <div>
-                    <p className="text-sm font-bold text-gray-700">Status Produk</p>
-                    <p className="text-[10px] text-gray-500">Non-aktifkan jika stok habis tanpa hapus produk</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setForm({ ...form, isActive: !form.isActive })}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${form.isActive ? 'bg-taniga-emerald' : 'bg-gray-300'}`}
-                  >
-                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform shadow-sm ${form.isActive ? 'translate-x-6' : 'translate-x-1'}`} />
-                  </button>
-                </div>
-              )}
-
-              {/* Submit Button */}
-              <button onClick={handleSubmit} disabled={isSubmitting} className="w-full py-3.5 bg-taniga-emerald text-white rounded-xl font-bold text-sm hover:bg-taniga-pine transition-all flex items-center justify-center gap-2 disabled:opacity-50">
-                {isSubmitting ? <><Loader2 className="w-5 h-5 animate-spin" /> Menyimpan...</> : editingId ? <><Edit3 className="w-5 h-5" /> Simpan Perubahan</> : <><Plus className="w-5 h-5" /> Tambahkan Produk</>}
-              </button>
             </div>
           </div>
         </div>

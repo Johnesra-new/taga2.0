@@ -5,8 +5,7 @@ import { useRouter } from "next/navigation";
 import { Search, ShoppingCart, Bell, MessageCircle, Leaf, Star, LayoutGrid, Package } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { useState, useEffect } from "react";
-import { collection, onSnapshot } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { supabase } from "@/lib/supabase";
 
 export default function TopNavbar() {
   const router = useRouter();
@@ -17,14 +16,42 @@ export default function TopNavbar() {
 
   useEffect(() => {
     if (user) {
-      const unsubscribe = onSnapshot(collection(db, `users/${user.uid}/cart`), (snapshot) => {
-        let count = 0;
-        snapshot.forEach((doc) => {
-          count += doc.data().qty || 1;
-        });
-        setCartCount(count);
-      });
-      return () => unsubscribe();
+      const fetchCartCount = async () => {
+        const { data, error } = await supabase
+          .from("cart_items")
+          .select("qty")
+          .eq("user_id", user.id);
+        
+        if (!error && data) {
+          let count = 0;
+          data.forEach((item) => {
+            count += item.qty || 1;
+          });
+          setCartCount(count);
+        }
+      };
+
+      fetchCartCount();
+
+      const channel = supabase
+        .channel(`public:cart_items_top:user_id=eq.${user.id}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "cart_items",
+            filter: `user_id=eq.${user.id}`,
+          },
+          () => {
+            fetchCartCount();
+          }
+        )
+        .subscribe();
+
+      return () => {
+        supabase.removeChannel(channel);
+      };
     } else {
       setCartCount(0);
     }
@@ -156,10 +183,10 @@ export default function TopNavbar() {
           {user ? (
             <Link href="/account" className="flex items-center gap-3 hover:bg-gray-50 p-1.5 pr-4 rounded-full transition-colors border border-transparent hover:border-gray-200">
               <div className="w-9 h-9 bg-gradient-to-tr from-taniga-emerald to-taniga-pine rounded-full text-white flex items-center justify-center font-bold text-sm shadow-sm">
-                {user.displayName?.charAt(0).toUpperCase() || "U"}
+                {(user.user_metadata?.full_name || user.email)?.charAt(0).toUpperCase() || "U"}
               </div>
               <div className="hidden lg:block">
-                <p className="text-xs font-bold text-gray-800 leading-none">{user.displayName || "Pengguna"}</p>
+                <p className="text-xs font-bold text-gray-800 leading-none">{user.user_metadata?.full_name || user.email || "Pengguna"}</p>
                 <p className="text-[10px] text-gray-500 mt-1">Akun Saya</p>
               </div>
             </Link>

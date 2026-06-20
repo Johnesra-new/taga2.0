@@ -4,8 +4,7 @@ import ResponsiveLayout from "@/components/ResponsiveLayout";
 import { Star, MessageCircle, Plus, ChevronRight } from "lucide-react";
 import Image from "next/image";
 import { useState, useEffect, use } from "react";
-import { collection, doc, query, where, onSnapshot, getDocs, setDoc, deleteDoc, increment, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { supabase } from "@/lib/supabase";
 import { useAuthStore } from "@/store/authStore";
 import { useToast } from "@/components/ToastProvider";
 import { getOrCreateChat } from "@/lib/chat";
@@ -27,35 +26,94 @@ export default function StoreProfilePage(props: { params: Promise<{ id: string }
   useEffect(() => {
     if (user && params.id) {
       const checkFav = async () => {
-        const favDoc = await getDocs(query(collection(db, `users/${user.uid}/favorites`), where("supplierId", "==", params.id)));
-        setIsFavorite(!favDoc.empty);
+        const { data, error } = await supabase
+          .from("favorites")
+          .select("*")
+          .eq("user_id", user.id)
+          .eq("supplier_id", params.id);
+        setIsFavorite(!error && data && data.length > 0);
       };
       checkFav();
     }
-    // Realtime listener untuk produk toko ini
-    const q = query(collection(db, "products"), where("supplierId", "==", params.id));
-    const unsubscribeProducts = onSnapshot(q, (snapshot) => {
-      const fetchedProducts = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
-      setProducts(fetchedProducts);
-    }, (error) => {
-      console.error("Gagal mengambil produk:", error);
-    });
 
-    // Realtime listener untuk data toko/user
-    const unsubscribeStore = onSnapshot(doc(db, "users", params.id), (docSnap) => {
-      if (docSnap.exists()) {
-        setStoreData(docSnap.data());
+    const fetchProducts = async () => {
+      const { data, error } = await supabase
+        .from("products")
+        .select("*")
+        .eq("supplier_id", params.id);
+      if (!error && data) {
+        const fetchedProducts = data.map((d: any) => ({
+          id: d.id,
+          name: d.name,
+          description: d.description,
+          price: d.price,
+          stock: d.stock,
+          images: d.images,
+          image: d.images?.[0] || "",
+          category: d.category,
+          weight: d.weight,
+          supplierId: d.supplier_id,
+          createdAt: d.created_at,
+        }));
+        setProducts(fetchedProducts);
       }
-    }, (error) => {
-      console.error("Gagal mengambil data toko:", error);
-    });
+    };
+    fetchProducts();
+
+    const channelProducts = supabase
+      .channel(`public:products:supplier_id=eq.${params.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "products",
+          filter: `supplier_id=eq.${params.id}`,
+        },
+        () => {
+          fetchProducts();
+        }
+      )
+      .subscribe();
+
+    const fetchStoreData = async () => {
+      const { data, error } = await supabase
+        .from("users")
+        .select("*")
+        .eq("id", params.id)
+        .single();
+      if (!error && data) {
+        setStoreData({
+          ...data,
+          displayName: data.name,
+          storeName: data.name,
+          profileImage: data.profile_image,
+          followersCount: data.followers_count,
+          joined: data.created_at ? new Date(data.created_at).toLocaleDateString('id-ID', { year: 'numeric', month: 'long' }) : "Baru",
+        });
+      }
+    };
+    fetchStoreData();
+
+    const channelStore = supabase
+      .channel(`public:users:id=eq.${params.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "users",
+          filter: `id=eq.${params.id}`,
+        },
+        () => {
+          fetchStoreData();
+        }
+      )
+      .subscribe();
 
     return () => {
-      unsubscribeProducts();
-      unsubscribeStore();
+      supabase.removeChannel(channelProducts);
+      supabase.removeChannel(channelStore);
     };
   }, [params.id, user]);
 
@@ -69,20 +127,44 @@ export default function StoreProfilePage(props: { params: Promise<{ id: string }
       return;
     }
     try {
-      const favRef = doc(db, `users/${user.uid}/favorites`, params.id);
-      const storeRef = doc(db, "users", params.id);
-      
       if (isFavorite) {
-        await deleteDoc(favRef);
-        try { await updateDoc(storeRef, { followersCount: increment(-1), favoritesCount: increment(-1) }); } catch {}
+        await supabase
+          .from("favorites")
+          .delete()
+          .eq("user_id", user.id)
+          .eq("supplier_id", params.id);
+        
+        const { data: store } = await supabase
+          .from("users")
+          .select("followers_count")
+          .eq("id", params.id)
+          .single();
+        if (store) {
+          await supabase
+            .from("users")
+            .update({ followers_count: Math.max(0, (store.followers_count || 0) - 1) })
+            .eq("id", params.id);
+        }
         setIsFavorite(false);
       } else {
-        await setDoc(favRef, {
-          supplierId: params.id,
-          supplierName: storeData?.displayName || storeData?.supplierName || storeData?.name || storeData?.storeName || "Koperasi Tani Makmur",
-          addedAt: new Date().toISOString()
-        });
-        try { await updateDoc(storeRef, { followersCount: increment(1), favoritesCount: increment(1) }); } catch {}
+        await supabase
+          .from("favorites")
+          .insert({
+            user_id: user.id,
+            supplier_id: params.id,
+          });
+        
+        const { data: store } = await supabase
+          .from("users")
+          .select("followers_count")
+          .eq("id", params.id)
+          .single();
+        if (store) {
+          await supabase
+            .from("users")
+            .update({ followers_count: (store.followers_count || 0) + 1 })
+            .eq("id", params.id);
+        }
         setIsFavorite(true);
       }
     } catch (error) {
@@ -97,7 +179,7 @@ export default function StoreProfilePage(props: { params: Promise<{ id: string }
     }
     try {
       const storeName = storeData?.displayName || storeData?.supplierName || storeData?.name || storeData?.storeName || "Koperasi Tani Makmur";
-      const chatId = await getOrCreateChat(user.uid, params.id, storeName, user.displayName || "Pembeli");
+      const chatId = await getOrCreateChat(user.id, params.id, storeName, user.user_metadata?.full_name || "Pembeli");
       router.push(`/messages/${chatId}`);
     } catch {
       showToast("Gagal memulai chat", "error");
