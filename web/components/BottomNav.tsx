@@ -64,7 +64,7 @@ export default function BottomNav() {
   ];
 
   return (
-    <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 glass-header border-t border-gray-200/50 pb-safe">
+    <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-xl border-t border-emerald-500/10 pb-safe shadow-[0_-10px_30px_rgba(0,0,0,0.03)]">
       <div className="flex justify-around items-center h-16 px-2">
         {menus.map((menu, index) => {
           const isActive = pathname === menu.href || pathname.startsWith(`${menu.href}/`);
@@ -72,25 +72,29 @@ export default function BottomNav() {
             <Link
               key={index}
               href={menu.href}
-              className="flex flex-col items-center justify-center w-full h-full relative group"
+              className="flex flex-col items-center justify-center w-full h-full relative"
             >
               {isActive && (
-                <div className="absolute top-0 w-8 h-1 bg-taniga-emerald rounded-b-full"></div>
+                <span className="absolute top-0 w-8 h-1 bg-gradient-to-r from-emerald-500 to-teal-500 rounded-b-full shadow-[0_2px_10px_rgba(16,185,129,0.3)]"></span>
               )}
-              <div className={`p-1.5 rounded-xl transition-all duration-300 ${isActive ? 'bg-taniga-mint/50 scale-110' : 'group-hover:bg-gray-100 group-active:scale-95'} relative`}>
+              <div className={`p-2 rounded-2xl transition-all duration-300 ${
+                isActive 
+                  ? 'bg-gradient-to-tr from-emerald-500/10 to-teal-500/5 text-emerald-600 scale-110 shadow-sm border border-emerald-500/5' 
+                  : 'text-slate-400 hover:bg-slate-50 active:scale-95'
+              } relative`}>
                 <menu.icon
-                  className={`w-5 h-5 ${isActive ? "text-taniga-emerald" : "text-gray-400"}`}
+                  className="w-5 h-5 transition-transform duration-300"
                   strokeWidth={isActive ? 2.5 : 2}
                 />
                 {menu.label === "Keranjang" && cartCount > 0 && (
-                  <span className="absolute -top-1 -right-1 w-4 h-4 bg-taniga-emerald text-white text-[9px] font-bold rounded-full flex items-center justify-center border-2 border-white">
+                  <span className="absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-[8px] font-black rounded-full flex items-center justify-center border-2 border-white shadow-[0_2px_5px_rgba(16,185,129,0.2)]">
                     {cartCount}
                   </span>
                 )}
               </div>
               <span
-                className={`text-[9px] mt-0.5 font-medium ${
-                  isActive ? "text-taniga-pine font-bold" : "text-gray-500"
+                className={`text-[9px] mt-1 font-bold transition-colors ${
+                  isActive ? "text-emerald-800" : "text-slate-500"
                 }`}
               >
                 {menu.label}
